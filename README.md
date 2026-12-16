@@ -19,7 +19,7 @@ The initial setup screen and switch-specific LuCI pages are in Japanese. The [fi
 
 These instructions cover installing OpenWrt 9.0.4.0 on the **GS316EP or GS316EPP** from **NETGEAR firmware 2.0.0.5**.
 
-Do not install it on a GS116EP or GS116EPP. Use the factory `.image` only in the NETGEAR web interface. If you already run OpenWrt, see [Upgrade OpenWrt or restore NETGEAR firmware](docs/maintenance.md). Do not pass the factory image to `sysupgrade`.
+Use the factory `.image` only in the NETGEAR web interface. If you already run OpenWrt, see [Upgrade OpenWrt or restore NETGEAR firmware](docs/maintenance.md). Do not pass the factory image to `sysupgrade`.
 
 > A switch that fails to boot may need UART diagnostics. We cannot answer questions about UART diagnostics or recovery.
 
