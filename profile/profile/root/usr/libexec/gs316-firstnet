@@ -1,0 +1,41 @@
+#!/bin/sh
+# Run only on the clean profile. Keep DHCP active during address fallback.
+[ "$(cat /etc/gs316ep-build)" = GS316-DHCP ] || exit 1
+start=0
+last=unknown
+while sleep 3; do
+    dev=$(uci -q get network.lan.device)
+    fb=$(uci -q get network.fallback.device)
+    now=$(cut -d. -f1 /proc/uptime)
+    lease=$(ubus -t 2 call network.interface.lan status | jsonfilter -e '@["ipv4-address"][0].address')
+    active=$(ubus -t 2 call network.interface.fallback status 2>/dev/null | jsonfilter -e '@.up')
+    if [ -z "$lease" ] && [ "$dev" = "$fb" ] && [ -n "$dev" ] &&
+       [ "$(uci -q get network.lan.proto)" = dhcp ] &&
+       [ "$(cat "/sys/class/net/$dev/carrier" 2>/dev/null)" = 1 ]; then
+        [ "$start" -gt 0 ] || start=$now
+        if [ $((now-start)) -ge 30 ] && [ "$active" = false ]; then
+            ubus call network.interface.fallback up >/dev/null
+        fi
+    else
+        start=0
+        if [ "$active" = true ]; then ubus call network.interface.fallback down >/dev/null; fi
+    fi
+    if ! pidof uhttpd >/dev/null && { [ -n "$lease" ] || [ "$active" = true ]; }; then
+        /etc/init.d/ep1ui start
+    fi
+    if [ -s /etc/config/rpcd ] && grep -q '^root:\$' /etc/shadow; then
+        if ! pidof rpcd >/dev/null && pidof uhttpd >/dev/null; then
+            sleep 2
+            pidof rpcd >/dev/null || /etc/init.d/ep1ui restart
+        fi
+        if /usr/libexec/gs316-keys; then current=keys; else current=none; fi
+        if [ "$current" != "$last" ]; then
+            if [ "$current" = keys ]; then
+                if ! pidof dropbear >/dev/null && /etc/init.d/dropbear enabled; then /etc/init.d/dropbear start; fi
+            else
+                /etc/init.d/dropbear stop
+            fi
+            last=$current
+        fi
+    fi
+done

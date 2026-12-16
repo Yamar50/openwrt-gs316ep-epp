@@ -1,0 +1,8 @@
+#!/bin/sh /etc/rc.common
+START=21
+start() {
+    /usr/sbin/gs316ep-led apply || {
+        logger -p daemon.err -t gs316ep-led 'EP1 profile not applied, inspect board and register state'
+        return 1
+    }
+}

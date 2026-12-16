@@ -1,0 +1,15 @@
+Modified for GS316EP/EPP, 2026-12-15. Add RSTP monitoring, port policy and fast ageing.
+GPL-2.0 package, see individual headers
+
+--- a/ustp/mstp.h
++++ b/ustp/mstp.h
+@@ -497,6 +497,9 @@
+ 
+     bool deleted;
+ 
++
++    unsigned fa_calls, fa_writes, fa_failures, fa_vid;
++    int fa_rc;
+     sysdep_if_data_t sysdeps;
+     unsigned int num_rx_bpdu_filtered;
+     unsigned int num_rx_bpdu;

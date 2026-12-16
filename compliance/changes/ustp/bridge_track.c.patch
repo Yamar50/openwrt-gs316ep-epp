@@ -1,0 +1,499 @@
+Modified for GS316EP/EPP, 2026-12-15. Add RSTP monitoring, port policy and fast ageing.
+GPL-2.0 package, see individual headers
+
+--- a/ustp/bridge_track.c
++++ b/ustp/bridge_track.c
+@@ -50,6 +50,381 @@
+ #endif
+ 
+ static LIST_HEAD(bridges);
++/* SPDX-License-Identifier: GPL-2.0-only
++ * Included only in bridge_track.c. No access outside the ustpd worker.
++ * Key by the actual bridge port's ifname: the bonding master, never a slave.
++ * UCI option p<hex-encoded-ifname> 'participate:cost:priority:edge'. */
++#include <uci.h>
++#include <sys/stat.h>
++#include <ctype.h>
++#ifndef EP1_CONFIG
++#define EP1_CONFIG "/etc/config/ep1rstp"
++#endif
++#define EP1_LIMIT 64
++struct ep_policy {
++    char name[IFNAMSIZ];
++    unsigned enabled, cost, priority, edge;
++};
++static const struct ep_policy ep_default = { "", 1, 0, 128, 0 };
++static struct ep_policy ep_entries[EP1_LIMIT];
++static unsigned ep_count;
++static bool ep_loaded, ep_valid;
++
++static int ep_hex(char x)
++{
++    return x >= '0' && x <= '9' ? x-'0' :
++           x >= 'a' && x <= 'f' ? x-'a'+10 : -1;
++}
++static bool ep_decode(struct ep_policy *p, const struct uci_option *opt)
++{
++    const char *name = opt->e.name;
++    if (opt->type != UCI_TYPE_STRING || *name++ != 'p')
++        return false;
++    size_t n = strlen(name);
++    if (!n || n%2 || n >= 2*IFNAMSIZ)
++        return false;
++    for (size_t i = 0; i < n; i+=2) {
++        int a=ep_hex(name[i]), b=ep_hex(name[i+1]);
++        if (a < 0 || b < 0)
++            return false;
++        unsigned char c = (a << 4) | b;
++        if (!(isalnum(c) || c == '_' || c == '-' || c == '.'))
++            return false;
++        p->name[i/2] = c;
++    }
++    p->name[n/2] = 0;
++    if (p->name[0] == '.') return false;
++    const char *s = opt->v.string;
++    unsigned *val[] = { &p->enabled, &p->cost, &p->priority, &p->edge };
++    for (int i=0; i<4; ++i) {
++        if (*s < '0' || *s > '9') return false;
++        unsigned v=0, digits=0;
++        while (*s >= '0' && *s <= '9') {
++            if (++digits>9 || (digits>1 && v==0)) return false;
++            v=v*10+(*s++-'0');
++        }
++        *val[i]=v;
++        if (i<3 && *s++ != ':') return false;
++    }
++    return !*s && p->enabled<=1 && p->cost<=MAX_PATH_COST &&
++           p->priority<=240 && p->priority%16==0 && p->edge<=2;
++}
++static bool ep_parse(FILE *in, struct ep_policy *out, unsigned *count)
++{
++    struct uci_context *c=uci_alloc_context();
++    struct uci_package *pkg=NULL;
++    struct uci_element *el;
++    bool valid=false;
++    if (!c) return false;
++    if (uci_import(c,in,"ep1rstp",&pkg,true)!=UCI_OK || !pkg || ferror(in)) goto done;
++    uci_foreach_element(&pkg->sections,el) {
++        struct uci_section *sec=uci_to_section(el);
++        struct uci_element *e;
++        if (valid || strcmp(sec->type,"policy") || strcmp(el->name,"ports")) {
++            valid=false;
++            goto done;
++        }
++        uci_foreach_element(&sec->options,e) {
++            if (*count>=EP1_LIMIT || !ep_decode(&out[*count],uci_to_option(e))) goto done;
++            ++*count;
++        }
++        valid=true;
++    }
++done:
++    uci_free_context(c);
++    return valid;
++}
++static void ep_load(void)
++{
++    struct ep_policy tmp[EP1_LIMIT] = {0};
++    unsigned count=0;
++    FILE *file=fopen(EP1_CONFIG,"r");
++    struct stat st;
++    ep_valid=file && fstat(fileno(file),&st)==0 && S_ISREG(st.st_mode) &&
++        st.st_size>0 && st.st_size<=16384 && ep_parse(file,tmp,&count);
++    if (file) fclose(file);
++    ep_loaded=true;
++    /* Never replace a valid configuration with a partially read one. */
++    if (!ep_valid) return;
++    memcpy(ep_entries,tmp,count*sizeof(tmp[0]));
++    ep_count=count;
++}
++static const struct ep_policy *ep_find(const char *name)
++{
++    for (unsigned i=0; i<ep_count; ++i)
++        if (strcmp(name,ep_entries[i].name)==0) return &ep_entries[i];
++    return &ep_default;
++}
++static void ep_apply(port_t *p)
++{
++    if (!ep_loaded) ep_load();
++    const struct ep_policy *v=ep_find(p->sysdeps.name);
++    per_tree_port_t *pt=GET_CIST_PTP_FROM_PORT(p);
++    const bool off=!v->enabled;
++    const bool edge=off || v->edge==1, automatic=!off && v->edge==0;
++    const bool filter=off || get_bpdu_filter(p->sysdeps.name)>0;
++    if (p->dontTxmtBpdu==off && p->bpduFilterPort==filter &&
++        p->AdminEdgePort==edge && p->AutoEdge==automatic &&
++        p->AdminExternalPortPathCost==v->cost && pt->AdminInternalPortPathCost==v->cost &&
++        GET_PRIORITY_FROM_IDENTIFIER(pt->portId)==v->priority) return;
++
++    /* Participating again must start a fresh handshake, without stale root
++     * information. Never force BR_STATE_FORWARDING via a separate writer. */
++    bool reset=p->portEnabled && (p->dontTxmtBpdu!=off || p->bpduFilterPort!=filter);
++    if (reset) MSTP_IN_set_port_enable(p,false,p->sysdeps.speed,p->sysdeps.duplex);
++    CIST_PortConfig cfg={
++        .set_admin_external_port_path_cost=true, .admin_external_port_path_cost=v->cost,
++        .set_admin_edge_port=true, .admin_edge_port=edge,
++        .set_auto_edge_port=true, .auto_edge_port=automatic,
++        .set_bpdu_filter_port=true, .bpdu_filter_port=filter,
++        .set_dont_txmt=true, .dont_txmt=off
++    };
++    MSTI_PortConfig tree={
++        .set_admin_internal_port_path_cost=true, .admin_internal_port_path_cost=v->cost,
++        .set_port_priority=true, .port_priority=v->priority/16
++    };
++    MSTP_IN_set_cist_port_config(p,&cfg);
++    MSTP_IN_set_msti_port_config(pt,&tree);
++    if (reset) MSTP_IN_set_port_enable(p,true,p->sysdeps.speed,p->sysdeps.duplex);
++}
++static void ep_export(FILE *out)
++{
++    fprintf(out,"policy 1 %u\n",ep_valid);
++    for (unsigned i=0;i<ep_count;i++) {
++        const struct ep_policy *v=&ep_entries[i];
++        fprintf(out,"saved %s %u:%u:%u:%u\n",v->name,v->enabled,v->cost,v->priority,v->edge);
++    }
++}
++static void ep_export_port(FILE *out,port_t *p)
++{
++    per_tree_port_t *pt=GET_CIST_PTP_FROM_PORT(p);
++    fprintf(out,"applied %s %s %u %u %u %u %u %u %u %u\n",
++        p->bridge->sysdeps.name,p->sysdeps.name,!p->dontTxmtBpdu,
++        (unsigned)p->AdminExternalPortPathCost,
++        (unsigned)GET_PRIORITY_FROM_IDENTIFIER(pt->portId),
++        p->AdminEdgePort ? 1u : (p->AutoEdge ? 0u : 2u),
++        (unsigned)p->ExternalPortPathCost,(unsigned)p->bpduFilterPort,
++        (unsigned)pt->AdminInternalPortPathCost,(unsigned)p->sysdeps.up);
++}
++
++
++/* SPDX-License-Identifier: GPL-2.0-only
++ * Only called from ustpd's CIST propagation callback. Never change STP state.
++ * The Realtek age_out control has no VID selector: require a single access VID.
++ */
++#include <errno.h>
++#include <linux/if_link.h>
++#include <linux/rtnetlink.h>
++#include <linux/if_bridge.h>
++
++#ifndef FA_NET
++#define FA_NET "/sys/class/net"
++#endif
++#ifndef FA_CHIP
++#define FA_CHIP "/sys/kernel/debug/rtl838x"
++#endif
++#define FA_MAX 16
++
++static bool fa_name(const char *s)
++{
++    return s && *s && *s != '.' && strlen(s)<IFNAMSIZ &&
++        strspn(s,"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_.-")==strlen(s);
++}
++
++static bool fa_read(const char *base, const char *dev, const char *leaf, char *s, size_t size)
++{
++    char path[256];
++    if (!fa_name(dev) ||
++        snprintf(path,sizeof(path),"%s/%s/%s",base,dev,leaf)>=(int)sizeof(path)) return false;
++    int fd=open(path,O_RDONLY|O_CLOEXEC|O_NOFOLLOW);
++    if (fd<0) return false;
++    ssize_t n=read(fd,s,size-1);
++    int err=errno;
++    close(fd);
++    if (n<=0 || (size_t)n>=size-1 || s[n-1]!='\n' || memchr(s,0,n)) {
++        errno=n<0?err:EINVAL;
++        return false;
++    }
++    s[n-1]=0;
++    return true;
++}
++
++static bool fa_eq(const char *dev,const char *leaf,unsigned v)
++{
++    char s[32],expect[32];
++    snprintf(expect,sizeof(expect),"%u",v);
++    return fa_read(FA_NET,dev,leaf,s,sizeof(s)) && !strcmp(s,expect);
++}
++
++/* Parse one AF_BRIDGE RTM_NEWLINK for the requested bridge port. */
++static int fa_access(const struct nlmsghdr *h,int idx,int bridge)
++{
++    if (h->nlmsg_len<NLMSG_LENGTH(sizeof(struct ifinfomsg))) return -1;
++    const struct ifinfomsg *ii=NLMSG_DATA(h);
++    if (ii->ifi_index!=idx) return 0;
++    if (ii->ifi_family!=AF_BRIDGE) return -1;
++    int len=IFLA_PAYLOAD(h),vid=0;
++    unsigned master=0;
++    for (struct rtattr *a=IFLA_RTA(ii); RTA_OK(a,len); a=RTA_NEXT(a,len)) {
++        int attr=a->rta_type & NLA_TYPE_MASK;
++        if (attr==IFLA_MASTER) {
++            if (RTA_PAYLOAD(a)!=sizeof(master)) return -1;
++            memcpy(&master,RTA_DATA(a),sizeof(master));
++        }
++        if (attr!=IFLA_AF_SPEC) continue;
++        int sublen=RTA_PAYLOAD(a);
++        for (struct rtattr *v=RTA_DATA(a);RTA_OK(v,sublen);v=RTA_NEXT(v,sublen)) {
++            if ((v->rta_type & NLA_TYPE_MASK)!=IFLA_BRIDGE_VLAN_INFO) continue;
++            struct bridge_vlan_info info;
++            if (vid || RTA_PAYLOAD(v)!=sizeof(info)) return -1;
++            memcpy(&info,RTA_DATA(v),sizeof(info));
++            if (info.flags!=(BRIDGE_VLAN_INFO_PVID|BRIDGE_VLAN_INFO_UNTAGGED)
++                || !info.vid || info.vid>=4095) return -1;
++            vid=info.vid;
++        }
++        if (sublen) return -1;
++    }
++    return (!len && master==(unsigned)bridge && vid)?vid:-1;
++}
++
++/* A separate, bounded read-only request; never consume the daemon's events. */
++static int fa_vlan(int idx,int bridge)
++{
++    struct {
++        struct nlmsghdr h;
++        struct ifinfomsg i;
++        struct rtattr mask;
++        unsigned flags;
++    } req={
++        .h={.nlmsg_len=sizeof(req),.nlmsg_type=RTM_GETLINK,
++            .nlmsg_flags=NLM_F_REQUEST|NLM_F_DUMP,.nlmsg_seq=1},
++        .i={.ifi_family=AF_BRIDGE},
++        .mask={.rta_type=IFLA_EXT_MASK,.rta_len=RTA_LENGTH(sizeof(unsigned))},
++        .flags=RTEXT_FILTER_BRVLAN
++    };
++    struct sockaddr_nl kernel={.nl_family=AF_NETLINK};
++    int fd=socket(AF_NETLINK,SOCK_RAW|SOCK_CLOEXEC|SOCK_NONBLOCK,NETLINK_ROUTE);
++    if (fd<0) return -1;
++    int vid=0,rc=-1;
++    if (sendto(fd,&req,sizeof(req),0,(void *)&kernel,sizeof(kernel))!=sizeof(req)) goto done;
++    for (unsigned round=0;round<64;round++) {
++        union {struct nlmsghdr h; char b[16384];} buf;
++        struct sockaddr_nl src={0};
++        socklen_t slen=sizeof(src);
++        int n=recvfrom(fd,buf.b,sizeof(buf.b),MSG_TRUNC,(void *)&src,&slen);
++        if (n<=0 || n>(int)sizeof(buf.b) || src.nl_pid!=0) goto done;
++        for (struct nlmsghdr *h=&buf.h;NLMSG_OK(h,n);h=NLMSG_NEXT(h,n)) {
++            if (h->nlmsg_seq!=1 || h->nlmsg_flags & NLM_F_DUMP_INTR) goto done;
++            if (h->nlmsg_type==NLMSG_DONE) {
++                int status=0;
++                if (h->nlmsg_len>=NLMSG_LENGTH(sizeof(status)))
++                    memcpy(&status,NLMSG_DATA(h),sizeof(status));
++                if (!status && vid) rc=vid;
++                goto done;
++            }
++            if (h->nlmsg_type!=RTM_NEWLINK) goto done;
++            int v=fa_access(h,idx,bridge);
++            if (v<0 || (v && vid)) goto done;
++            if (v) vid=v;
++        }
++        if (n) break;
++    }
++done:
++    close(fd);
++    return rc;
++}
++
++struct fa_member {char name[IFNAMSIZ]; int fd; unsigned id;};
++static bool fa_physical(const char *name,int master,unsigned *id)
++{
++    char s[32],port[32];
++    if (!fa_eq(name,"master/ifindex",master) ||
++        !fa_read(FA_CHIP,name,"id",s,sizeof(s)) ||
++        !*s || strlen(s)>2 || strspn(s,"0123456789")!=strlen(s) ||
++        !fa_read(FA_NET,name,"phys_port_name",port,sizeof(port)) ||
++        port[0]!='p' || strcmp(port+1,s)) return false;
++    *id=(unsigned)atoi(s);
++    return *id<52;
++}
++
++/* Preflight every member and open only existing age_out nodes. Recheck
++ * ownership before writing. Failure never falls back to a global flush. */
++static int fa_apply(const char *name,int idx,int bridge,unsigned *writes,unsigned *vid)
++{
++    struct fa_member list[FA_MAX]={0};
++    char path[256],slaves[512],original[512],*tok,*save=NULL;
++    int count=0,rc=-1;
++    if (idx<=0 || bridge<=0 || !fa_name(name) || !fa_eq(name,"ifindex",idx) ||
++        !fa_eq(name,"master/ifindex",bridge) || !fa_eq(name,"brport/state",BR_STATE_FORWARDING)) return -1;
++    int vlan=fa_vlan(idx,bridge);
++    if (vlan<=0) return -2;
++    *vid=vlan;
++    bool bond=fa_read(FA_NET,name,"bonding/slaves",slaves,sizeof(slaves));
++    if (!bond) {
++        if (errno!=ENOENT) return -3;
++        strcpy(slaves,name);
++    }
++    strcpy(original,slaves);
++    for(tok=strtok_r(slaves," ",&save);tok;tok=strtok_r(NULL," ",&save)) {
++        if (count>=FA_MAX || !fa_name(tok)) goto end;
++        struct fa_member *m=&list[count];
++        if (!fa_physical(tok,bond?idx:bridge,&m->id)) goto end;
++        for(int j=0;j<count;j++) if (list[j].id==m->id) goto end;
++        strcpy(m->name,tok);
++        snprintf(path,sizeof(path),"%s/%s/age_out",FA_CHIP,tok);
++        m->fd=open(path,O_WRONLY|O_CLOEXEC|O_NOFOLLOW);
++        if (m->fd<0) {rc=-3;goto end;}
++        count++;
++    }
++    if (!count || !fa_eq(name,"ifindex",idx) || !fa_eq(name,"master/ifindex",bridge) ||
++        !fa_eq(name,"brport/state",BR_STATE_FORWARDING)) goto end;
++    if (bond && (!fa_read(FA_NET,name,"bonding/slaves",slaves,sizeof(slaves)) ||
++        strcmp(slaves,original))) goto end;
++    for(int i=0;i<count;i++) {
++        unsigned id;
++        if (!fa_physical(list[i].name,bond?idx:bridge,&id) || id!=list[i].id) goto end;
++    }
++    /* No kernel transaction spans sysfs, rtnetlink and debugfs. Catch a
++     * concurrent VID change before issuing even the first member request. */
++    if (fa_vlan(idx,bridge)!=vlan) {rc=-2;goto end;}
++    for(int i=0;i<count;i++) {
++        if (write(list[i].fd,"1\n",2)!=2) {rc=-4;goto end;}
++        (*writes)++;
++    }
++    rc=0;
++end:
++    for(int i=0;i<count;i++) close(list[i].fd);
++    return rc;
++}
++
++#ifndef FA_TEST
++static void fa_propagate(per_tree_port_t *pt)
++{
++    port_t *p=pt->port;
++    bridge_t *br=p->bridge;
++    if (pt->MSTID || pt->TCSM_state!=TCSM_PROPAGATING || !pt->tcProp ||
++        br->ForceProtocolVersion!=protoRSTP || !br->bridgeEnabled ||
++        !p->portEnabled || p->deleted || !p->sendRSTP || p->operEdge ||
++        p->bpduFilterPort || p->dontTxmtBpdu || !pt->forwarding ||
++        pt->state!=BR_STATE_FORWARDING ||
++        (pt->role!=roleRoot && pt->role!=roleDesignated) ||
++        (!p->num_rx_bpdu && ep_find(p->sysdeps.name)->edge!=2)) return;
++    p->fa_calls++;
++    unsigned writes=0,vid=0;
++    int rc=-1;
++    if (fa_eq(br->sysdeps.name,"ifindex",br->sysdeps.if_index) &&
++        fa_eq(br->sysdeps.name,"bridge/vlan_filtering",1) &&
++        fa_eq(br->sysdeps.name,"bridge/stp_state",2))
++        rc=fa_apply(p->sysdeps.name,p->sysdeps.if_index,br->sysdeps.if_index,&writes,&vid);
++    p->fa_writes+=writes;
++    p->fa_vid=vid;
++    p->fa_rc=rc;
++    if (rc) {
++        if (!p->fa_failures++)
++            ERROR_PRTNAME(br,p,"ASIC fast age skipped or incomplete (%d)",rc);
++    }
++}
++#endif
+ 
+ static bridge_t * create_br(int if_index)
+ {
+@@ -161,11 +536,76 @@
+     return true;
+ }
+ 
++/* SPDX-License-Identifier: GPL-2.0-only
++ * Called only by the ustp worker, after updating every bridge. No state
++ * machine pointers escape this thread. Publish a complete tmpfs snapshot. */
++#include <time.h>
++#include <stdio.h>
++#include <stdlib.h>
++
++static void ep1_id(FILE *fp, const bridge_identifier_t *id)
++{
++    const unsigned char *v = (const unsigned char *)id;
++    for (unsigned int i = 0; i < 8; i++)
++        fprintf(fp, "%02x", v[i]);
++}
++
++static void ep1_snapshot(void)
++{
++    char path[] = "/var/run/ep1-rstp.XXXXXX";
++    const char *dest = "/var/run/ep1-rstp";
++    struct timespec stamp;
++    bridge_t *br;
++    port_t *p;
++    if (clock_gettime(CLOCK_BOOTTIME, &stamp))
++        return;
++    int fd = mkstemp(path);
++    if (fd < 0)
++        return;
++    FILE *out = fdopen(fd, "w");
++    if (!out) {
++        close(fd);
++        unlink(path);
++        return;
++    }
++    fprintf(out, "uptime %lu\n", (unsigned long)stamp.tv_sec);
++    ep_export(out);
++    list_for_each_entry(br, &bridges, list) {
++        tree_t *tree = GET_CIST_TREE(br);
++        fprintf(out, "bridge %s %u %u ", br->sysdeps.name,
++                (unsigned)br->ForceProtocolVersion, (unsigned)br->bridgeEnabled);
++        ep1_id(out, &tree->BridgeIdentifier);
++        fputc(' ',out);
++        ep1_id(out, &tree->rootPriority.RootID);
++        fprintf(out," %u\n",tree->topology_change_count);
++        list_for_each_entry(p, &br->ports, br_list) {
++            per_tree_port_t *pt = GET_CIST_PTP_FROM_PORT(p);
++            fprintf(out,"fastage %s %s %u %u %u %u %d\n",br->sysdeps.name,p->sysdeps.name,
++                    p->fa_calls,p->fa_writes,p->fa_failures,p->fa_vid,p->fa_rc);
++            ep_export_port(out,p);
++            fprintf(out, "port %s %s %u %d %u %u %u %u %u\n",
++                    br->sysdeps.name, p->sysdeps.name, (unsigned)pt->role, pt->state,
++                    (unsigned)p->sendRSTP, (unsigned)p->operEdge,
++                    (unsigned)p->operPointToPointMAC, p->num_rx_bpdu, p->num_tx_bpdu);
++        }
++    }
++    int err = ferror(out);
++    if (fclose(out) || err || rename(path,dest))
++        unlink(path);
++}
++
+ void bridge_one_second(void)
+ {
++    ep_load();
+     bridge_t *br;
+     list_for_each_entry(br, &bridges, list)
++    {
++        port_t *p;
++        list_for_each_entry(p, &br->ports, br_list)
++            ep_apply(p);
+         MSTP_IN_one_second(br);
++    }
++    ep1_snapshot();
+ }
+ 
+ /* New MAC address is stored in addr, which also holds the old value on entry.
+@@ -217,7 +657,6 @@
+     int speed = -1;
+     int duplex = -1;
+     bool changed = false;
+-    bool bpdu_filter;
+ 
+     if(check_mac_address(prt->sysdeps.name, prt->sysdeps.macaddr))
+     {
+@@ -263,16 +702,8 @@
+             changed = true;
+         }
+ 
+-	bpdu_filter = get_bpdu_filter(prt->sysdeps.name);
+-	if (bpdu_filter != prt->bpduFilterPort) {
+-	    CIST_PortConfig cfg = {
+-		    .bpdu_filter_port = bpdu_filter,
+-		    .set_bpdu_filter_port = true
+-	    };
+-
+-	    MSTP_IN_set_cist_port_config(prt, &cfg);
+-	}
+-    }
++    }
++    ep_apply(prt);
+     if(changed)
+         MSTP_IN_set_port_enable(prt, prt->sysdeps.up, prt->sysdeps.speed,
+                                 prt->sysdeps.duplex);
+@@ -535,6 +966,7 @@
+             ERROR_PRTNAME(br, prt,
+                           "Couldn't flush kernel bridge forwarding database");
+     }
++    fa_propagate(ptp);
+     /* Completion signal MSTP_IN_all_fids_flushed will be called by driver */
+     INFO_MSTINAME(br, prt, ptp, "Flushing forwarding database");
+     driver_flush_all_fids(ptp);

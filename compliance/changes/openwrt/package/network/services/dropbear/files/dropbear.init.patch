@@ -1,0 +1,25 @@
+Modified for GS316EP/EPP, 2026-12-15. Require registered keys and select Ed25519 host keys.
+OpenWrt GPL-2.0-only
+
+--- a/openwrt/package/network/services/dropbear/files/dropbear.init
++++ b/openwrt/package/network/services/dropbear/files/dropbear.init
+@@ -92,7 +92,7 @@
+ 	[ -d "${hk_cfg_dir}" ] || mkdir -p "${hk_cfg_dir}"
+ 
+ 	# don't hardcode supported algorithm list until things go wrong
+-	ktype_all=$(db_key_types)
++	ktype_all=ed25519
+ 	[ -n "${ktype_all}" ] || {
+ 		logger -t "${NAME}" -p daemon.warn \
+ 		  "unable to correctly retrieve supported hostkey algorithms!"
+@@ -407,7 +407,10 @@
+ 
+ start_service()
+ {
++    /usr/libexec/gs316-keys || return 0
++    logger -t gs316ep-boot "phase=hostkey-start uptime=$(cut -d" " -f1 /proc/uptime)"
+ 	hk_generate_as_needed
++    logger -t gs316ep-boot "phase=hostkey-end uptime=$(cut -d" " -f1 /proc/uptime)"
+ 	file_verify /etc/dropbear/authorized_keys config
+ 
+ 	. /lib/functions.sh

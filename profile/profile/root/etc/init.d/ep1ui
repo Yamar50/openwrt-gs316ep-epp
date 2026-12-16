@@ -1,0 +1,31 @@
+#!/bin/sh /etc/rc.common
+START=96
+STOP=10
+USE_PROCD=1
+start_service() {
+    [ "$(cat /etc/gs316ep-build)" = GS316-DHCP ] || return 1
+    [ "$(cat /tmp/sysinfo/board_name)" = netgear,gs316ep ] || return 1
+    grep -q ' /overlay jffs2 rw,' /proc/mounts || return 1
+    /usr/libexec/gs316ep-mgmt sync || return 1
+    if grep -q '^root:!:' /etc/shadow; then
+        umask 077
+        [ -s /tmp/.setup-token ] || cat /proc/sys/kernel/random/uuid >/tmp/.setup-token || return 1
+        procd_open_instance initial
+        procd_set_param command /usr/sbin/uhttpd -f -h /usr/share/gs316-first -D -x /cgi-bin -t 30 -T 20 -n 2 -N 8 -p 0.0.0.0:80
+        procd_set_param respawn 3600 5 3
+        procd_close_instance
+        return 0
+    fi
+    grep -q '^root:\$' /etc/shadow || return 1
+    [ "$(uci -q get rpcd.@login[0].username)" = root ] || return 1
+    [ "$(uci -q get rpcd.@login[0].password)" = '$p$root' ] || return 1
+    procd_open_instance rpc
+    procd_set_param command /sbin/rpcd -t 30
+    procd_set_param respawn 3600 5 3
+    procd_close_instance
+    procd_open_instance http
+    procd_set_param command /usr/sbin/uhttpd -f -h /www -D -x /cgi-bin -o /cgi-bin/luci \
+        -O /usr/share/ucode/luci/uhttpd.uc -u /ubus -t 60 -T 30 -n 3 -N 20 -k 20 -p 0.0.0.0:80
+    procd_set_param respawn 3600 5 5
+    procd_close_instance
+}

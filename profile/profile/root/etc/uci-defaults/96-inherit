@@ -1,0 +1,127 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Keep port one as an independent management link.
+# A saved OpenWrt configuration always wins over the legacy configuration.
+# Run in a separate shell. The defaults caller sources scripts inside an
+# AND list, which can otherwise suppress errexit in nested functions.
+if [ "$0" != /etc/uci-defaults/96-inherit ]; then
+    /bin/sh /etc/uci-defaults/96-inherit
+    exit 0
+fi
+[ ! -e /etc/.initial-GS316-DHCP ] || exit 0
+[ ! -s /etc/dropbear/authorized_keys ] || exit 0
+cmp -s /etc/shadow /rom/etc/shadow || exit 0
+[ ! -e /etc/gs316-oem-import ] || exit 0
+
+inherit_config() (
+    set -eu
+    set -f
+    umask 077
+    [ "$(cat /etc/gs316ep-build)" = GS316-DHCP ]
+    [ "$(cat /tmp/sysinfo/board_name)" = netgear,gs316ep ]
+    part=/sys/class/mtd/mtd3
+    [ "$(cat "$part/name")" = oem-config ]
+    [ "$(cat "$part/offset")" = 1048576 ]
+    [ "$(cat "$part/size")" = 1048576 ]
+    [ "$(cat "$part/erasesize")" = 65536 ]
+    [ "$(cat "$part/flags")" = 0x800 ]
+    [ -c /dev/mtd3ro ]
+    selection=$(/usr/libexec/gs316-inherit </dev/mtd3ro)
+    set -- $selection
+    [ "$#" -ge 2 ]
+    [ "$2" = 1 ]
+    proto="$1"
+    shift 2
+    case "$proto" in
+        static)
+            [ "$#" -ge 3 ]
+            ip=$1 nm=$2 gw=$3
+            for a in "$ip" "$nm" "$gw"; do
+                case "$a" in ''|*[!0-9.]*) exit 1;; esac
+            done
+            shift 3;;
+        dhcp) ;;
+        *) exit 1;;
+    esac
+    [ "$#" -eq 0 ] || { [ "$#" -ge 2 ] && [ "$#" -le 8 ]; } || exit 1
+    work=$(mktemp -d /etc/config/.oem.XXXXXX)
+    trap 'rm -f "$work/network" "$work/result" "$work/delta/network"; rmdir "$work/delta" "$work" 2>/dev/null || :' EXIT
+    mkdir "$work/delta"
+    cp /etc/config/network "$work/network"
+    # -P suppresses commit in the UCI CLI. -t selects a private delta path.
+    local_uci() { uci -c "$work" -t "$work/delta" -q "$@"; }
+    [ "$(local_uci get network.lan.device)" = switch.1 ]
+    [ "$(local_uci get network.vlan1.vlan)" = 1 ]
+    [ "$(local_uci get network.switch.name)" = switch ]
+    if local_uci get network.lag1 >/dev/null; then exit 1; fi
+    [ "$(local_uci get network.lan.proto)" = dhcp ]
+    for field in ipaddr netmask gateway; do
+        if local_uci get network.lan.$field >/dev/null; then exit 1; fi
+    done
+    local_uci set network.lan.proto="$proto"
+    if [ "$proto" = static ]; then
+        local_uci set network.lan.ipaddr="$ip"
+        local_uci set network.lan.netmask="$nm"
+        if [ "$gw" != 0.0.0.0 ]; then local_uci set network.lan.gateway="$gw"; fi
+    fi
+    if [ "$#" -gt 0 ]; then
+        local_uci set network.lag1=device
+        local_uci set network.lag1.name=lag1
+        local_uci set network.lag1.type=bonding
+        local_uci set network.lag1.policy=802.3ad
+        local_uci set network.lag1.ad_actor_sys_prio=32768
+        local_uci set network.lag1.lacp_rate=slow
+        local_uci set network.lag1.xmit_hash_policy=layer2
+        local_uci set network.lag1.monitor_mode=mii
+        local_uci set network.lag1.monitor_interval=100
+        local_uci set network.lag1.use_carrier=1
+        local_uci set network.lag1.min_links=1
+        previous=1
+        for n in "$@"; do
+            case "$n" in [2-9]|1[0-5]) ;; *) exit 1;; esac
+            [ "$n" -gt "$previous" ]
+            previous="$n"
+            local_uci del_list network.switch.ports="lan$n"
+            local_uci del_list network.vlan1.ports="lan$n:u*"
+            local_uci add_list network.lag1.ports="lan$n"
+        done
+        local_uci add_list network.switch.ports=lag1
+        local_uci add_list network.vlan1.ports='lag1:u*'
+    fi
+    local_uci commit network
+    [ ! -s "$work/delta/network" ]
+    [ "$(local_uci get network.lan.proto)" = "$proto" ]
+    if [ "$proto" = static ]; then
+        [ "$(local_uci get network.lan.ipaddr)" = "$ip" ]
+        [ "$(local_uci get network.lan.netmask)" = "$nm" ]
+        if [ "$gw" = 0.0.0.0 ]; then
+            if local_uci get network.lan.gateway >/dev/null; then exit 1; fi
+        else
+            [ "$(local_uci get network.lan.gateway)" = "$gw" ]
+        fi
+    fi
+    if [ "$#" -gt 0 ]; then
+        grep -Fq "option policy '802.3ad'" "$work/network"
+        [ "$(local_uci get network.lag1.policy)" = 802.3ad ]
+        actual=" $(local_uci get network.lag1.ports) "
+        ports=" $(local_uci get network.switch.ports) "
+        vlan=" $(local_uci get network.vlan1.ports) "
+        case "$ports" in *" lan1 "*"lag1 "*) ;; *) exit 1;; esac
+        case "$vlan" in *" lan1:u* "*"lag1:u* "*) ;; *) exit 1;; esac
+        for n in "$@"; do
+            case "$actual" in *" lan$n "*) ;; *) exit 1;; esac
+            case "$ports" in *" lan$n "*) exit 1;; esac
+            case "$vlan" in *" lan$n:u* "*) exit 1;; esac
+        done
+    fi
+    printf '%s\n' "$selection" >"$work/result"
+    mv "$work/network" /etc/config/network
+    mv "$work/result" /etc/gs316-oem-import
+    echo "GS316 first boot: inherited management $proto, LACP members $#" >/dev/console
+)
+inherit_config
+status=$?
+if [ "$status" -ne 0 ]; then
+    echo "GS316 first boot: no complete supported OEM profile, kept clean defaults" >/dev/console
+fi
+exit 0

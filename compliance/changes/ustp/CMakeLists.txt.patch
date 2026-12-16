@@ -1,0 +1,13 @@
+Modified for GS316EP/EPP, 2026-12-15. Add RSTP monitoring, port policy and fast ageing.
+GPL-2.0 package, see individual headers
+
+--- a/ustp/CMakeLists.txt
++++ b/ustp/CMakeLists.txt
+@@ -8,7 +8,7 @@
+ ADD_DEFINITIONS(-Os -Wall -Werror --std=gnu99 -g3 -Wmissing-declarations -Wno-error=missing-declarations -I${CMAKE_SOURCE_DIR})
+ 
+ ADD_EXECUTABLE(ustpd bridge_track.c brmon.c hmac_md5.c libnetlink.c mstp.c netif_utils.c packet.c worker.c config.c main.c ubus.c)
+-TARGET_LINK_LIBRARIES(ustpd ubox ubus Threads::Threads)
++TARGET_LINK_LIBRARIES(ustpd ubox ubus uci Threads::Threads)
+ 
+ SET(CMAKE_INSTALL_PREFIX /)

@@ -1,0 +1,96 @@
+Package	Version	APK-license	Recipe	Download	SHA256	Notes
+apk-mbedtls	3.0.5-r4	GPL-2.0-only	openwrt/package/system/apk/Makefile	apk-3.0.5.tar.zst	bdb70571302d4baeafd4558522a49ce4c834c2acb51b954a19a3eea7f20b01b7	
+base-files	261127.07158~87b6393560	GPL-2.0	openwrt/package/base-files/Makefile	in-tree		
+busybox	1.38.0-r5	GPL-2.0	openwrt/package/utils/busybox/Makefile	busybox-1.38.0.tar.bz2	34f9ea6ff8636f2c9241153b9114eefa9e65674a45318ae1ef95bb5f31c53bb2	
+ca-bundle	20260816-r2	GPL-2.0-or-later MPL-2.0	openwrt/package/system/ca-certificates/Makefile	ca-certificates_20260816.tar.xz	d939bcdd0cb058712cf4175bac76997676eb8b68fe9473765e1b40fb3d5b186a	Mozilla certdata.txt under MPL-2.0. See ca-copyright.txt.
+cgi-io	2026.07.21~31cb3c89-r1	GPL-2.0-or-later	packages/net/cgi-io/Makefile	cgi-io-2026.07.21~31cb3c89.tar.zst	ecb2ce93b5f62d9fa35ca2b514faa5ef14e462d782bc1dd0de0e4b2ecabcec71	
+dropbear	2026.94-r3	MIT	openwrt/package/network/services/dropbear/Makefile	dropbear-2026.94.tar.bz2	e098034a843699200c8c977a991fff73159735bf795d5f72ef672c41a6b1ae81	
+ethtool	7.2-r1	GPL-2.0	openwrt/package/network/utils/ethtool/Makefile	ethtool-7.2.tar.xz	44256ddf4631ed08d816b7b8725f4b2e0f05e96b8c7ca64ee5c81449da2b6507	
+firewall4	2026.11.08~3722eadc-r1	ISC	openwrt/package/network/config/firewall4/Makefile	firewall4-2026.11.08~3722eadc.tar.zst	a95c6cfe419c7d4e22bda5608aa6e46c67dadc9c7096879702d614cc498759d0	
+fstools	2026.11.07~5e371ecf-r1	GPL-2.0	openwrt/package/system/fstools/Makefile	fstools-2026.11.07~5e371ecf.tar.zst	c3a5d979015f5393ad6f29052f8bbfc1ab6bef2817bc9505340cd3ae0e087dbb	
+fwtool	2025.10.03~04cd252e-r1	GPL-2.0	openwrt/package/system/fwtool/Makefile	fwtool-2025.10.03~04cd252e.tar.zst	d0c72a6326aa5a5ee8360b0727075643aec63febc4849ab8f13aed315115d7ab	
+getrandom	2026.11.15~b0635f42-r1	GPL-2.0	openwrt/package/system/ubox/Makefile	ubox-2026.11.15~b0635f42.tar.zst	5afebd5f72dc25294b468bff1e0d5145b4019b60b4a83d4b3e1898bf10f9de47	
+jansson4	2.15.1-r1	MIT	openwrt/package/libs/jansson/Makefile	jansson-2.15.1.tar.gz	0c7114dc0b2d22a670724a1f95922029d7077c19dbf79a584cb8084d2f267f2f	
+jshn	2026.11.03~a396f38a-r1	ISC	openwrt/package/libs/libubox/Makefile	libubox-2026.11.03~a396f38a.tar.zst	398874b0063c7cfce2dd53953dd1dc076675539e05d1d5f6e3da541c8081b8f8	
+jsonfilter	2026.03.16~b9034210-r1	ISC	openwrt/package/utils/jsonfilter/Makefile	jsonfilter-2026.03.16~b9034210.tar.zst	e8616b3eee53c6dd3420a7d800337e13a61e1333dfbd8551b50ab15bafd94a0e	
+kernel	6.18.64~3d97ffb4c4ff4045a7a8c3f5dba0309f-r1	GPL-2.0-only	openwrt/package/kernel/linux/Makefile	linux-6.18.64.tar.xz	020d45510c539972e6f14c5c71566878d3b7ef56fb082b3e09134f2ebaade562	
+kmod-bonding	6.18.64-r1	GPL-2.0-only	openwrt/package/kernel/linux/Makefile	linux-6.18.64.tar.xz	020d45510c539972e6f14c5c71566878d3b7ef56fb082b3e09134f2ebaade562	
+kmod-gpio-button-hotplug	6.18.64-r7	GPL-2.0	openwrt/package/kernel/gpio-button-hotplug/Makefile	linux-6.18.64.tar.xz	020d45510c539972e6f14c5c71566878d3b7ef56fb082b3e09134f2ebaade562	Module source in openwrt/package/kernel/gpio-button-hotplug/src with Linux build headers.
+kmod-nf-conntrack	6.18.64-r1	GPL-2.0-only	openwrt/package/kernel/linux/Makefile	linux-6.18.64.tar.xz	020d45510c539972e6f14c5c71566878d3b7ef56fb082b3e09134f2ebaade562	
+kmod-nf-flow	6.18.64-r1	GPL-2.0-only	openwrt/package/kernel/linux/Makefile	linux-6.18.64.tar.xz	020d45510c539972e6f14c5c71566878d3b7ef56fb082b3e09134f2ebaade562	
+kmod-nf-log	6.18.64-r1	GPL-2.0-only	openwrt/package/kernel/linux/Makefile	linux-6.18.64.tar.xz	020d45510c539972e6f14c5c71566878d3b7ef56fb082b3e09134f2ebaade562	
+kmod-nf-nat	6.18.64-r1	GPL-2.0-only	openwrt/package/kernel/linux/Makefile	linux-6.18.64.tar.xz	020d45510c539972e6f14c5c71566878d3b7ef56fb082b3e09134f2ebaade562	
+kmod-nf-reject	6.18.64-r1	GPL-2.0-only	openwrt/package/kernel/linux/Makefile	linux-6.18.64.tar.xz	020d45510c539972e6f14c5c71566878d3b7ef56fb082b3e09134f2ebaade562	
+kmod-nf-reject6	6.18.64-r1	GPL-2.0-only	openwrt/package/kernel/linux/Makefile	linux-6.18.64.tar.xz	020d45510c539972e6f14c5c71566878d3b7ef56fb082b3e09134f2ebaade562	
+kmod-nfnetlink	6.18.64-r1	GPL-2.0-only	openwrt/package/kernel/linux/Makefile	linux-6.18.64.tar.xz	020d45510c539972e6f14c5c71566878d3b7ef56fb082b3e09134f2ebaade562	
+kmod-nft-core	6.18.64-r1	GPL-2.0-only	openwrt/package/kernel/linux/Makefile	linux-6.18.64.tar.xz	020d45510c539972e6f14c5c71566878d3b7ef56fb082b3e09134f2ebaade562	
+kmod-nft-fib	6.18.64-r1	GPL-2.0-only	openwrt/package/kernel/linux/Makefile	linux-6.18.64.tar.xz	020d45510c539972e6f14c5c71566878d3b7ef56fb082b3e09134f2ebaade562	
+kmod-nft-nat	6.18.64-r1	GPL-2.0-only	openwrt/package/kernel/linux/Makefile	linux-6.18.64.tar.xz	020d45510c539972e6f14c5c71566878d3b7ef56fb082b3e09134f2ebaade562	
+kmod-nft-offload	6.18.64-r1	GPL-2.0-only	openwrt/package/kernel/linux/Makefile	linux-6.18.64.tar.xz	020d45510c539972e6f14c5c71566878d3b7ef56fb082b3e09134f2ebaade562	
+libblobmsg-json20261103	2026.11.03~a396f38a-r1	ISC	openwrt/package/libs/libubox/Makefile	libubox-2026.11.03~a396f38a.tar.zst	398874b0063c7cfce2dd53953dd1dc076675539e05d1d5f6e3da541c8081b8f8	
+libc	1.2.6-r5	GPL-3.0-with-GCC-exception	openwrt/package/libs/toolchain/Makefile	musl-1.2.6.tar.gz	d585fd3b613c66151fc3249e8ed44f77020cb5e6c1e635a616d3f9f82460512a	musl COPYRIGHT applies to the C library. APK reports the toolchain package label.
+libgcc1	15.3.0-r5	GPL-3.0-with-GCC-exception	openwrt/package/libs/toolchain/Makefile	gcc-15.3.0.tar.xz	fa59c1beef8995f27c4d71c1df227587189315d3e6faff1bb4306e61b0c530eb	
+libiwinfo-data	2026.05.26~66bdd1a0-r1	GPL-2.0	openwrt/package/network/utils/iwinfo/Makefile	libiwinfo-2026.05.26~66bdd1a0.tar.zst	e58dab2e33c52b0c217134e81b3ba5376b7a3b57dc1885edf62826573d9f6292	
+libiwinfo20230701	2026.05.26~66bdd1a0-r1	GPL-2.0	openwrt/package/network/utils/iwinfo/Makefile	libiwinfo-2026.05.26~66bdd1a0.tar.zst	e58dab2e33c52b0c217134e81b3ba5376b7a3b57dc1885edf62826573d9f6292	
+libjson-c5	0.19-r3	MIT	openwrt/package/libs/libjson-c/Makefile	json-c-0.19-nodoc.tar.gz	704927172443309a8efeb162060bb215548e1286e5568514007dd2cc35a0a164	
+libjson-script20261103	2026.11.03~a396f38a-r1	ISC	openwrt/package/libs/libubox/Makefile	libubox-2026.11.03~a396f38a.tar.zst	398874b0063c7cfce2dd53953dd1dc076675539e05d1d5f6e3da541c8081b8f8	
+liblucihttp-ucode	2023.03.15~9b5b683f-r1	ISC	luci/contrib/package/lucihttp/Makefile	lucihttp-2023.03.15~9b5b683f.tar.zst	dc054c1ed2b90ae6a97080f999e8571770e9ed86aa0100bbc1bdab820c78f10b	Check both the upstream MIT text and ISC headers.
+liblucihttp0	2023.03.15~9b5b683f-r1	ISC	luci/contrib/package/lucihttp/Makefile	lucihttp-2023.03.15~9b5b683f.tar.zst	dc054c1ed2b90ae6a97080f999e8571770e9ed86aa0100bbc1bdab820c78f10b	Check both the upstream MIT text and ISC headers.
+libmbedtls21	3.6.8-r2	GPL-2.0-or-later	openwrt/package/libs/mbedtls/Makefile	mbedtls-3.6.8.tar.bz2	bc54b818e87f49c0b3281dd85d24adaede0e63b4e822e3fbd49c005a38b9595b	See the dual licensing terms in the mbedTLS source.
+libmnl0	1.0.5-r2	LGPL-2.1+	openwrt/package/libs/libmnl/Makefile	libmnl-1.0.5.tar.bz2	274b9b919ef3152bfb3da3a13c950dd60d6e2bcd54230ffeca298d03b40d0525	
+libnftnl11	1.3.2-r1	GPL-2.0-or-later	openwrt/package/libs/libnftnl/Makefile	libnftnl-1.3.2.tar.xz	c97abc3409f8fa396b4462b2bb7f147a3a47a4ddc97cfa0b2f18890c9cfde8b0	
+libnl-tiny1	2025.12.02~40493a65-r1	LGPL-2.1	openwrt/package/libs/libnl-tiny/Makefile	libnl-tiny-2025.12.02~40493a65.tar.zst	b45c72c26961fa6eafc14f73693c2fe463912c4cb0488ccea232d61b425c60d5	
+libubox20261103	2026.11.03~a396f38a-r1	ISC	openwrt/package/libs/libubox/Makefile	libubox-2026.11.03~a396f38a.tar.zst	398874b0063c7cfce2dd53953dd1dc076675539e05d1d5f6e3da541c8081b8f8	
+libubus20261028	2026.10.28~db20eff5-r1	LGPL-2.1	openwrt/package/system/ubus/Makefile	ubus-2026.10.28~db20eff5.tar.zst	6c877039f5e57429c964848332636439ed1b34b2e9445e51c5ec8e290dab8d0a	
+libuci20250120	2025.12.02~66127cd7-r1	LGPL-2.1	openwrt/package/system/uci/Makefile	uci-2025.12.02~66127cd7.tar.zst	ff23a9825aeac8da14a7142e985d598043c0287a463279f24863c580622bf18d	
+libuclient20201210	2026.06.07~daad21fa-r1	ISC	openwrt/package/libs/uclient/Makefile	uclient-2026.06.07~daad21fa.tar.zst	35c51545ee092b816249799d283838ffba904292636c495818d864c56b554fe0	
+libucode20261009	2026.10.28~dfc64d41-r1	ISC	openwrt/package/utils/ucode/Makefile	ucode-2026.10.28~dfc64d41.tar.zst	149deff35eca0d0aad2ff308023355def8453e71338cba3033483a13de63733f	
+libudebug	2026.09.25~6726e98a	GPL-2.0	openwrt/package/libs/udebug/Makefile	udebug-2026.09.25~6726e98a.tar.zst	b1696025aedcc68927d97b5e9503dbe6bd2fafa34495f7a5d90d63b7fa1970dc	
+libustream-mbedtls20201210	2026.03.01~99f1c0db-r1	ISC	openwrt/package/libs/ustream-ssl/Makefile	ustream-ssl-2026.03.01~99f1c0db.tar.zst	631ce829a510895cdf0bcfa48970e963e6c910ccd09718b90d85e455ec35f290	
+logd	2026.11.15~b0635f42-r1	GPL-2.0	openwrt/package/system/ubox/Makefile	ubox-2026.11.15~b0635f42.tar.zst	5afebd5f72dc25294b468bff1e0d5145b4019b60b4a83d4b3e1898bf10f9de47	
+luci-app-firewall	0.261215.31604	Apache-2.0	luci/applications/luci-app-firewall/Makefile	in-tree		
+luci-base	0.261215.31626	Apache-2.0	luci/modules/luci-base/Makefile	in-tree		Includes SVG Spinners. See THIRD-PARTY-NOTICES.txt.
+luci-i18n-base-ja	0.261215.31605	Apache-2.0	luci/modules/luci-base/Makefile	in-tree		
+luci-i18n-firewall-ja	0.261215.31604	Apache-2.0	luci/applications/luci-app-firewall/Makefile	in-tree		
+luci-lib-uqr	0.261215.31605	MIT	luci/libs/luci-lib-uqr/Makefile	in-tree		Reduced QR encoder. See THIRD-PARTY-NOTICES.txt.
+luci-mod-admin-full	0.261215.31605	Apache-2.0	luci/modules/luci-mod-admin-full/Makefile	in-tree		
+luci-mod-network	0.261215.31605	Apache-2.0	luci/modules/luci-mod-network/Makefile	in-tree		
+luci-mod-status	0.261215.31605	Apache-2.0	luci/modules/luci-mod-status/Makefile	in-tree		Network overview changed. See the corresponding source and change notice.
+luci-mod-system	0.261215.31605	Apache-2.0	luci/modules/luci-mod-system/Makefile	in-tree		
+luci-proto-ipv6	0.261215.31605	Apache-2.0	luci/protocols/luci-proto-ipv6/Makefile	in-tree		
+luci-theme-bootstrap	0.261215.31605	Apache-2.0	luci/themes/luci-theme-bootstrap/Makefile	in-tree		LuCI theme and Bootstrap attribution in supplement.
+mtd	29	GPL-2.0+	openwrt/package/system/mtd/Makefile	in-tree		
+netifd	2026.10.28~a1e39a45-r1	GPL-2.0	openwrt/package/network/config/netifd/Makefile	netifd-2026.10.28~a1e39a45.tar.zst	429cc96bf0d8e5a5ddfd50fe9f59bd699de914229f6fd8f2ee93bfd99d1f7afe	
+nftables-json	1.1.7-r1	GPL-2.0	openwrt/package/network/utils/nftables/Makefile	nftables-1.1.7.tar.xz	a6fbf060d8d4fff001517a2b94f356bb4366bfbf0ba366366f9d27cc38caa58f	
+openwrt-keyring	2025.12.10~f0670054-r1	GPL-2.0	openwrt/package/system/openwrt-keyring/Makefile	openwrt-keyring-2025.12.10~f0670054.tar.zst	a8e0c09678109c576a54ed5101ac83131015533da899c10d9e276c200cf97b1b	
+procd	2026.11.03~fb611687-r3	GPL-2.0	openwrt/package/system/procd/Makefile	procd-2026.11.03~fb611687.tar.zst	b0c247636d57362d593bc7ac38a014d6c50d7317f23acb1c3455fb774f05ac59	
+procd-seccomp	2026.11.03~fb611687-r3	GPL-2.0	openwrt/package/system/procd/Makefile	procd-2026.11.03~fb611687.tar.zst	b0c247636d57362d593bc7ac38a014d6c50d7317f23acb1c3455fb774f05ac59	
+procd-ujail	2026.11.03~fb611687-r3	GPL-2.0	openwrt/package/system/procd/Makefile	procd-2026.11.03~fb611687.tar.zst	b0c247636d57362d593bc7ac38a014d6c50d7317f23acb1c3455fb774f05ac59	
+rpcd	2026.10.28~469d7852-r1	ISC	openwrt/package/system/rpcd/Makefile	rpcd-2026.10.28~469d7852.tar.zst	dec618e00ee5550b360498997fc5c4725526243e22e866aab3d584e919e0603d	
+rpcd-mod-file	2026.10.28~469d7852-r1	ISC	openwrt/package/system/rpcd/Makefile	rpcd-2026.10.28~469d7852.tar.zst	dec618e00ee5550b360498997fc5c4725526243e22e866aab3d584e919e0603d	
+rpcd-mod-iwinfo	2026.10.28~469d7852-r1	ISC	openwrt/package/system/rpcd/Makefile	rpcd-2026.10.28~469d7852.tar.zst	dec618e00ee5550b360498997fc5c4725526243e22e866aab3d584e919e0603d	
+rpcd-mod-luci	20261111-r1	Apache-2.0	luci/libs/rpcd-mod-luci/Makefile	in-tree		ISC implementation notices in SUPPLEMENT.txt. The APK label covers the package.
+rpcd-mod-rpcsys	2026.10.28~469d7852-r1	ISC	openwrt/package/system/rpcd/Makefile	rpcd-2026.10.28~469d7852.tar.zst	dec618e00ee5550b360498997fc5c4725526243e22e866aab3d584e919e0603d	
+rpcd-mod-rrdns	20170710	Apache-2.0	luci/libs/rpcd-mod-rrdns/Makefile	in-tree		ISC implementation notices in SUPPLEMENT.txt. The APK label covers the package.
+rpcd-mod-ucode	2026.10.28~469d7852-r1	ISC	openwrt/package/system/rpcd/Makefile	rpcd-2026.10.28~469d7852.tar.zst	dec618e00ee5550b360498997fc5c4725526243e22e866aab3d584e919e0603d	
+ubox	2026.11.15~b0635f42-r1	GPL-2.0	openwrt/package/system/ubox/Makefile	ubox-2026.11.15~b0635f42.tar.zst	5afebd5f72dc25294b468bff1e0d5145b4019b60b4a83d4b3e1898bf10f9de47	
+ubus	2026.10.28~db20eff5-r1	LGPL-2.1	openwrt/package/system/ubus/Makefile	ubus-2026.10.28~db20eff5.tar.zst	6c877039f5e57429c964848332636439ed1b34b2e9445e51c5ec8e290dab8d0a	
+ubusd	2026.10.28~db20eff5-r1	LGPL-2.1	openwrt/package/system/ubus/Makefile	ubus-2026.10.28~db20eff5.tar.zst	6c877039f5e57429c964848332636439ed1b34b2e9445e51c5ec8e290dab8d0a	
+uci	2025.12.02~66127cd7-r1	LGPL-2.1	openwrt/package/system/uci/Makefile	uci-2025.12.02~66127cd7.tar.zst	ff23a9825aeac8da14a7142e985d598043c0287a463279f24863c580622bf18d	
+uclient-fetch	2026.06.07~daad21fa-r1	ISC	openwrt/package/libs/uclient/Makefile	uclient-2026.06.07~daad21fa.tar.zst	35c51545ee092b816249799d283838ffba904292636c495818d864c56b554fe0	
+ucode	2026.10.28~dfc64d41-r1	ISC	openwrt/package/utils/ucode/Makefile	ucode-2026.10.28~dfc64d41.tar.zst	149deff35eca0d0aad2ff308023355def8453e71338cba3033483a13de63733f	
+ucode-mod-digest	2026.10.28~dfc64d41-r1	ISC	openwrt/package/utils/ucode/Makefile	ucode-2026.10.28~dfc64d41.tar.zst	149deff35eca0d0aad2ff308023355def8453e71338cba3033483a13de63733f	
+ucode-mod-fs	2026.10.28~dfc64d41-r1	ISC	openwrt/package/utils/ucode/Makefile	ucode-2026.10.28~dfc64d41.tar.zst	149deff35eca0d0aad2ff308023355def8453e71338cba3033483a13de63733f	
+ucode-mod-html	1	ISC	luci/contrib/package/ucode-mod-html/Makefile	in-tree		
+ucode-mod-log	2026.10.28~dfc64d41-r1	ISC	openwrt/package/utils/ucode/Makefile	ucode-2026.10.28~dfc64d41.tar.zst	149deff35eca0d0aad2ff308023355def8453e71338cba3033483a13de63733f	
+ucode-mod-ubus	2026.10.28~dfc64d41-r1	ISC	openwrt/package/utils/ucode/Makefile	ucode-2026.10.28~dfc64d41.tar.zst	149deff35eca0d0aad2ff308023355def8453e71338cba3033483a13de63733f	
+ucode-mod-uci	2026.10.28~dfc64d41-r1	ISC	openwrt/package/utils/ucode/Makefile	ucode-2026.10.28~dfc64d41.tar.zst	149deff35eca0d0aad2ff308023355def8453e71338cba3033483a13de63733f	
+ucode-mod-uloop	2026.10.28~dfc64d41-r1	ISC	openwrt/package/utils/ucode/Makefile	ucode-2026.10.28~dfc64d41.tar.zst	149deff35eca0d0aad2ff308023355def8453e71338cba3033483a13de63733f	
+uhttpd	2026.11.05~93b05e0b-r1	ISC	openwrt/package/network/services/uhttpd/Makefile	uhttpd-2026.11.05~93b05e0b.tar.zst	8305c6d4c63aa3c8f6471c55256a378dd9ee3b2898e0b3c096540ba4ec23f2db	
+uhttpd-mod-ubus	2026.11.05~93b05e0b-r1	ISC	openwrt/package/network/services/uhttpd/Makefile	uhttpd-2026.11.05~93b05e0b.tar.zst	8305c6d4c63aa3c8f6471c55256a378dd9ee3b2898e0b3c096540ba4ec23f2db	
+uhttpd-mod-ucode	2026.11.05~93b05e0b-r1	ISC	openwrt/package/network/services/uhttpd/Makefile	uhttpd-2026.11.05~93b05e0b.tar.zst	8305c6d4c63aa3c8f6471c55256a378dd9ee3b2898e0b3c096540ba4ec23f2db	
+urandom-seed	3	GPL-2.0-only	openwrt/package/system/urandom-seed/Makefile	in-tree		
+urngd	2025.10.03~f17e33d9-r1	GPL-2.0 BSD-3-Clause	openwrt/package/system/urngd/Makefile	urngd-2025.10.03~f17e33d9.tar.zst	7ca9e2e796b28df27b9b1ecd35987fe6e0ae2425e4ec92dff420386572dbbdc9	
+usign	2025.10.03~c4c72b1b-r1	ISC	openwrt/package/system/usign/Makefile	usign-2025.10.03~c4c72b1b.tar.zst	889e58b295505bdde749ec260414fd24411ce2437e5049a7d5cf4e410e8cbe9d	
+ustp	2026.10.28~1be05eb1-r1	GPL-2.0	openwrt/package/network/services/ustp/Makefile	ustp-2026.10.28~1be05eb1.tar.zst	5a377b9330f2429df5afffbf2f454e383bd2d4277385dd2f46c85fd77fc2077d	Rebuilt with status, ports and fast patches. See RSA-MD notice and review.
+zlib	2.3.3-r2	Zlib	openwrt/package/libs/zlib/Makefile	zlib-2.3.3.tar.zst	c3ebdd6698f644dc4f21f7ce55180ae98bf72636f541c0edc8757126b63ce868	

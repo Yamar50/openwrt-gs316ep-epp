@@ -1,0 +1,19 @@
+{
+  "luci-app-gs316ep-l3": {
+    "description": "GS316EP/EPP IPv4 ASIC routing",
+    "read": {
+      "ubus": {
+        "gs316ep.l3": [
+          "status"
+        ]
+      }
+    },
+    "write": {
+      "ubus": {
+        "gs316ep.l3": [
+          "configure"
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "admin/network/gs316ep-rstp": {
+    "title": "RSTP設定",
+    "order": 14,
+    "action": {
+      "type": "view",
+      "path": "network/gs316ep-bridges"
+    },
+    "depends": {
+      "acl": [
+        "luci-mod-network-config",
+        "luci-app-gs316ep-portstp"
+      ]
+    }
+  }
+}

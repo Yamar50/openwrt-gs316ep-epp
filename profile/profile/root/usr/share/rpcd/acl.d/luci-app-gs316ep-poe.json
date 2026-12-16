@@ -1,0 +1,19 @@
+{
+  "luci-app-gs316ep-poe": {
+    "description": "GS316EP/EPP PoE telemetry and verified port control",
+    "read": {
+      "ubus": {
+        "gs316ep.power": [
+          "status"
+        ]
+      }
+    },
+    "write": {
+      "ubus": {
+        "gs316ep.power": [
+          "apply"
+        ]
+      }
+    }
+  }
+}

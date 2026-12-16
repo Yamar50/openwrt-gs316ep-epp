@@ -1,0 +1,68 @@
+#!/bin/sh
+# Bind the existing lan role to its running L3 device. Never evaluate a name as shell/nft syntax.
+set -eu
+umask 077
+resolve() {
+    state=$(ubus -t 2 call network.interface.lan status 2>/dev/null) || return 1
+    if [ "$(printf '%s\n' "$state" | jsonfilter -e '@.up')" != true ]; then
+        [ "$(uci -q get network.lan.proto)" = dhcp ] || return 1
+        state=$(ubus -t 2 call network.interface.fallback status 2>/dev/null) || return 1
+    fi
+    tuple=$(printf '%s\n' "$state" | jsonfilter -e '@.up' -e '@.device' -e '@.l3_device') || return 1
+    dev=$(printf '%s\n' "$tuple" | sed -n '2p')
+    case "$dev" in ''|.*|-*|*[!a-zA-Z0-9_.-]*) return 1;; esac
+    [ "$tuple" = "true
+$dev
+$dev" ] || return 1
+    [ "$(uci -q get network.lan.device)" = "$dev" ] || return 1
+    base=/sys/class/net/$dev
+    [ -d "/sys/class/net/${dev%.1}/bridge" ] && [ "$dev" != "${dev%.1}" ] && [ -e "$base/lower_${dev%.1}" ] && [ "$(cat "$base/carrier")" = 1 ] || return 1
+    [ "$(cat "$base/address")" = "$(cat /sys/class/net/eth0/address)" ] || return 1
+    idx=$(cat "$base/ifindex") || return 1
+    case "$idx" in ''|0*|*[!0-9]*) return 1;; esac
+    ip4=$(printf '%s\n' "$state" | jsonfilter -e '@["ipv4-address"][0].address') || return 1
+    case "$ip4" in ''|*[!0-9.]*) return 1;; esac
+    ip -4 addr show dev "$dev" | awk -v addr="$ip4" '$1=="inet" {split($2,a,"/"); if(a[1]==addr)n++} END{exit n!=1}' || return 1
+    [ "$(cat "$base/ifindex")" = "$idx" ] || return 1
+}
+# Compare every byte of nft's static output. Only the verified device varies.
+matches() {
+    actual=$(nft -s list table inet ep1_luci 2>/dev/null) || return 1
+    [ "$actual" = "table inet ep1_luci {
+	chain input {
+		type filter hook input priority filter - 5; policy accept;
+		tcp dport 80 iif \"$dev\" accept
+		tcp dport 80 drop
+	}
+}" ]
+}
+submit() {
+    f=$(mktemp /tmp/ep1ui.XXXXXX) || return 1
+    trap 'rm -f "$f"' EXIT
+    if nft list table inet ep1_luci >/dev/null 2>&1; then
+        echo 'delete table inet ep1_luci' >"$f" || return 1
+    fi
+    if [ "$1" = allow ]; then
+        printf 'define ep1_ingress = %s\n' "$idx" >>"$f" || return 1
+        cat /etc/ep1-ui.nft >>"$f" || return 1
+    else
+        echo 'table inet ep1_luci { chain input { type filter hook input priority -5; policy accept; tcp dport 80 drop; }; }' >>"$f" || return 1
+    fi
+    nft -f "$f" || return 1
+    rm -f "$f"
+    trap - EXIT
+}
+case "$1" in
+    get) resolve && printf '%s\n' "$dev" || exit 1;;
+    check) resolve && matches && printf '%s\n' "$dev" || exit 1;;
+    sync)
+        exec 8>/var/lock/ep1-mgmt.lock
+        flock -x 8
+        if resolve; then
+            matches && exit 0
+            if submit allow && resolve && matches; then exit 0; fi
+        fi
+        submit deny
+        exit 1;;
+    *) exit 2;;
+esac

@@ -1,0 +1,11 @@
+Modified for GS316EP/EPP, 2026-12-15. Use the switch boot profile.
+OpenWrt GPL-2.0-only
+
+--- a/openwrt/package/base-files/files/etc/rc.local
++++ b/openwrt/package/base-files/files/etc/rc.local
+@@ -1,4 +1,2 @@
+-# Put your custom commands here that should be executed once
+-# the system init finished. By default this file does nothing.
+-
++#!/bin/sh
+ exit 0

@@ -1,0 +1,38 @@
+config defaults
+    option input 'DROP'
+    option output 'ACCEPT'
+    option forward 'DROP'
+    option syn_flood '1'
+
+config zone
+    option name 'management'
+    list network 'lan'
+    list network 'fallback'
+    option input 'DROP'
+    option output 'ACCEPT'
+    option forward 'DROP'
+
+config rule
+    option name 'DHCP renew'
+    option family 'ipv4'
+    option src 'management'
+    option proto 'udp'
+    option src_port '67'
+    option dest_port '68'
+    option target 'ACCEPT'
+
+config rule
+    option name 'Management'
+    option family 'ipv4'
+    option src 'management'
+    option proto 'tcp'
+    option dest_port '22 80'
+    option target 'ACCEPT'
+
+config rule
+    option name 'Management echo'
+    option family 'ipv4'
+    option src 'management'
+    option proto 'icmp'
+    option icmp_type 'echo-request'
+    option target 'ACCEPT'

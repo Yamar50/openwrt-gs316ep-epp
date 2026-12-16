@@ -1,0 +1,8 @@
+{
+  "admin/status/gs316ep-ports": {
+    "title": "ポート状態",
+    "order": 1.5,
+    "action": { "type": "view", "path": "status/gs316ep-ports" },
+    "depends": { "acl": [ "luci-mod-status-index", "luci-mod-status-index-ports" ] }
+  }
+}

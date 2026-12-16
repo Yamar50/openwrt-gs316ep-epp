@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: MIT
+'use strict';
+import { popen, readfile } from 'fs';
+const cmd = '/bin/busybox timeout 7 /usr/libexec/gs316ep-port-policy ';
+function management() {
+    let f = popen('/bin/busybox timeout 5 /usr/libexec/gs316ep-mgmt check','r');
+    if (!f) return false;
+    let dev = trim(f.read('all') || '');
+    return f.close() == 0 && length(dev) && trim(readfile('/sys/class/net/'+dev+'/carrier') || '') == '1';
+}
+function valid(pr, mw) {
+    return type(pr)=='int' && pr>=0 && pr<=3 && type(mw)=='int' && mw>=3000 && mw<=30000 && mw%200==0;
+}
+function status() {
+    let f = popen(cmd+'list 2>/dev/null','r');
+    if (!f) return {ok:false};
+    let lines = split(trim(f.read('all') || ''),'\n'), ports=[];
+    if (f.close()!=0 || length(lines)!=15) return {ok:false};
+    // Optional device-local evidence only. Never ship this file in generic images.
+    let proof=trim(readfile('/usr/lib/gs316ep/poe-checked') || '');
+    let checked=match(proof,/^([1-9]|1[0-5])( ([1-9]|1[0-5]))*$/) ? split(proof,' ') : [];
+    for (let s in lines) {
+        let m = match(s,/^(\d+) (\d+) (\d+) (\d+) ([01]) (\d+) (\d+)$/);
+        if (!m || +m[1]!=length(ports)+1) return {ok:false};
+        let mw=+m[3]*200, pr=+m[4];
+        let link=trim(readfile('/sys/class/net/lan'+m[1]+'/carrier') || '');
+        push(ports,{ port:+m[1], checked:index(checked,m[1])>=0,
+            storageOK:+m[5]==1, savedLimit:+m[6], savedPriority:+m[7],
+            carrierKnown:link=='0' || link=='1',disconnected:link=='0',priority:pr, limit:mw, mode:+m[2], supported:+m[2]==2 && valid(pr,mw) });
+    }
+    return {ok:true,ports:ports};
+}
+function configure(request) {
+    let a=request.args;
+    if (type(a.confirm)!='bool' || !a.confirm || type(a.port)!='int' || a.port<1 || a.port>15 ||
+        type(a.state)!='int' || a.state<0 || a.state>1 ||
+        !valid(a.previousPriority,a.previousLimit) || !valid(a.priority,a.limit))
+        return {ok:false,result:'invalid'};
+    if (!management()) return {ok:false,result:'management'};
+    let job=readfile('/var/run/ep1-poe');
+    if (job && match(job,/ (queued|stopping|off|restoring) /)) return {ok:false,result:'busy'};
+    let args = sprintf('set %d %d %d %d %d %d',a.port,a.state,a.previousPriority,a.previousLimit,a.priority,a.limit);
+    let f=popen(cmd+args+' 2>/dev/null','r');
+    if (!f) return {ok:false,result:'unavailable'};
+    let result=trim(f.read('all') || '');
+    let rc=f.close();
+    if (rc==0 && (result=='verified' || result=='unchanged')) return {ok:true,result:result};
+    if (index(['unsaved','profile','busy','busyport','stale','mode','invalid','unavailable','identity'],result)<0)
+        result='uncertain';
+    return {ok:false,result:result};
+}
+return {
+    'gs316ep.limits': {
+        status:{call:status},
+        configure:{args:{port:0,state:-1,previousPriority:-1,previousLimit:-1,priority:-1,limit:-1,confirm:false},call:configure}
+    }
+};

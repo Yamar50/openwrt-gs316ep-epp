@@ -1,0 +1,70 @@
+Modified for GS316EP/EPP, 2026-12-15. Modify LAG, next-hop and STP handling for the RTL838x switch.
+GPL-2.0-only
+
+--- a/openwrt/target/linux/realtek/files-6.18/drivers/net/ethernet/realtek/rtl838x_eth.c
++++ b/openwrt/target/linux/realtek/files-6.18/drivers/net/ethernet/realtek/rtl838x_eth.c
+@@ -6,6 +6,7 @@
+ #include <linux/cacheflush.h>
+ #include <linux/dma-mapping.h>
+ #include <linux/etherdevice.h>
++#include <linux/if_vlan.h>
+ #include <linux/interrupt.h>
+ #include <linux/io.h>
+ #include <linux/mfd/syscon.h>
+@@ -1052,6 +1053,22 @@
+ 	return -ENOENT;
+ }
+ 
++/* RTL838x CPU tag, DPM_TYPE directly below AS_DPM in word 2. */
++#define RTETH_838X_TAG2_DPM_PHYSICAL BIT(8)
++
++static bool rteth_838x_is_lacp(const struct sk_buff *skb)
++{
++	static const u8 dst[ETH_ALEN] __aligned(2) = { 0x01, 0x80, 0xc2, 0, 0, 0x02 };
++	const struct ethhdr *eth = (const void *)skb->data;
++
++	/* Require an untagged Slow Protocol frame with LACP subtype and a DSA trailer. */
++	if (skb_headlen(skb) < ETH_HLEN + 1 || skb->len < ETH_HLEN + 1 + ETH_FCS_LEN)
++		return false;
++
++	return !skb_vlan_tag_present(skb) && eth->h_proto == htons(ETH_P_SLOW) &&
++	       skb->data[ETH_HLEN] == 0x01 && ether_addr_equal(eth->h_dest, dst);
++}
++
+ static int rteth_start_xmit(struct sk_buff *skb, struct net_device *dev)
+ {
+ 	int port, val, slot, len = skb->len, ring = skb_get_queue_mapping(skb);
+@@ -1059,6 +1076,7 @@
+ 	struct sk_buff **packet_skb;
+ 	struct rteth_frag *frag;
+ 	dma_addr_t packet_dma;
++	bool physical_dpm = false;
+ 
+ 	slot = ctrl->tx_info[ring].send_count & (RTETH_TX_RING_SIZE - 1);
+ 	frag = &ctrl->tx_data[ring].frag[slot];
+@@ -1076,6 +1094,15 @@
+ 	port = rteth_get_dsa_port(skb, dev);
+ 	if (port < 0)
+ 		len += ETH_FCS_LEN; /* No reusable 4 byte tag, add space for 4 byte layer 2 FCS */
++	else if (ctrl->cfg->create_tx_header == rteth_838x_create_tx_header) {
++		struct dsa_port *dst = dsa_to_port(dev->dsa_ptr->ds, port);
++
++		/* A CPU-originated packet has already been assigned a member
++		 * by bonding. Rehashing its one-bit destination mask can lose
++		 * the packet. Leave bridge transit traffic to the ASIC.
++		 */
++		physical_dpm = (dst && READ_ONCE(dst->lag)) || rteth_838x_is_lacp(skb);
++	}
+ 
+ 	len = max(ETH_ZLEN + ETH_FCS_LEN, len);
+ 	if (unlikely(skb_put_padto(skb, len))) {
+@@ -1099,6 +1126,9 @@
+ 	if (port >= 0)
+ 		ctrl->cfg->create_tx_header(frag, port, ctrl->cfg->tx_queue_from_priority ?
+ 					    min_t(u32, skb->priority, 7) : 0);
++
++	if (physical_dpm)
++		frag->cpu_tag[2] |= RTETH_838X_TAG2_DPM_PHYSICAL;
+ 
+ 	/* Hand frag over to switch */
+ 	dma_wmb();

@@ -1,0 +1,24 @@
+#!/bin/sh
+# Read-only inspection for an isolated, single-cable trial.
+set -eu
+cat /etc/gs316ep-build
+ubus call system board
+cat /proc/mtd
+for m in /sys/class/mtd/mtd[0-9]*; do
+	[ -f "$m/flags" ] || continue
+	printf '%s %s %s\n' "${m##*/}" "$(cat "$m/name")" "$(cat "$m/flags")"
+done
+if dev=$(/usr/libexec/gs316ep-mgmt get); then ip -4 addr show dev "$dev"; else echo "management unavailable"; fi
+for n in $(seq 1 16); do
+	port="lan$n"
+	dir="/sys/class/net/$port"
+	if [ ! -d "$dir" ]; then echo "$port missing"; continue; fi
+	phy=1000BASE-X
+	if [ "$n" -lt 16 ]; then
+		addr=$(printf '%02x' "$((n-1))")
+		phy=$(cat "/sys/bus/mdio_bus/devices/realtek-mdio-0:$addr/phy_id" 2>/dev/null || echo n/a)
+	fi
+	printf '%s state=%s speed=%s phy=%s\n' "$port" "$(cat "$dir/operstate")" \
+		"$(cat "$dir/speed" 2>/dev/null || echo unknown)" \
+		"$phy"
+done

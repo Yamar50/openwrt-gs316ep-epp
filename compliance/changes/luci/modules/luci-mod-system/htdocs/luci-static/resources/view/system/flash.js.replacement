@@ -1,0 +1,4 @@
+Modified for GS316EP/EPP, 2026-12-16. Keep backup, restore and reset. Remove the generic flashing action after minification. See profile/profile/assemble.py.
+Apache-2.0
+Upstream SHA-256 3eeebdb04d3561ede6f8a6958457b04de75388aff487573fb923033025f3513f
+Installed SHA-256 1d20846b4d70d9c589ccf29dd39d537a0c870e81845e4b4395d649ea55fdeeb4

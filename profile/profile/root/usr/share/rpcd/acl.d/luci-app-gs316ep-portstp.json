@@ -1,0 +1,7 @@
+{
+  "luci-app-gs316ep-portstp": {
+    "description": "GS316EP/EPP RSTP port and LAG settings",
+    "read": { "uci": ["ep1rstp"], "ubus": { "gs316ep.portstp": ["get"] } },
+    "write": { "uci": ["ep1rstp"] }
+  }
+}

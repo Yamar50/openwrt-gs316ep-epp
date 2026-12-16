@@ -1,0 +1,122 @@
+Path	Basis	Terms	SHA256
+profile/finish.sh	declared	MIT	1afdda9cf5f7390f8c4db541753f0bc416eea9d3154705cd482d4c44076fa08b
+profile/privacy.py	declared	MIT	f0cf970341ba24e4066dabce7c7c2f465a33dad9d6a31c43188eee0d06bcd3df
+profile/profile/THIRD-PARTY-NOTICES.txt	notices	Multiple, see individual sections	22ff7c3d3e19274ff8770a09c9b5168f137a1d093f202a4082517c0fce0a1760
+profile/profile/asic/build.sh	project	MIT	ca264c9139df30f167eb224b86684fc4eae258ea6f8269667d15d6c88b60bd4f
+profile/profile/asic/ep1_hw.h	declared	GPL-2.0-only	0ca00a23f845c4519a3fc77b1a54a883a3798e7fc7053599ec181e13542fcacc
+profile/profile/asic/ep1route.c	declared	GPL-2.0-only	e8594f727a75272775806402a0c55a64775cb040a8c422d8da16641d74d9319c
+profile/profile/asic/test-zone.c	declared	GPL-2.0-only	8b351ecac509dd00f30f531b257b125d4db565efef760d51aad3dbef13b90369
+profile/profile/asic/test.c	declared	GPL-2.0-only	6b98403e2b41594b81047214dff0f5cedab5bc744380e6bd51cb65e89fb0df16
+profile/profile/asic/zone.h	declared	GPL-2.0-only	29888954858bc8e074f4059d9922d0e8ac8a34f8de8925da68896e60907f0545
+profile/profile/assemble.py	declared	MIT	3217be5e27b02b136720137dbad141627873c157e37072807c47d21e8b5031c0
+profile/profile/build-window.sh	declared	MIT	5f43c5a7179205fd43944dcaae290736673a84c6d0f111cfe9ac407ac5f292d8
+profile/profile/checkflashimage	declared	GPL-2.0-only	c1eb7fa5eed99de9a38f0721a1e1dff0ce7c3e8acad771be99bb450e4e63af87
+profile/profile/factory.py	declared	MIT	71b2421f5c47212e212a6d231768d94a3cb9b123b1b297ec4c78304017ff04c4
+profile/profile/fast/fast-age.inc	declared	GPL-2.0-only	12754e4b56a1cd9cf0eccb5d27370e516e151e24ab215174629d59004c43cdab
+profile/profile/fast/patch.py	project	MIT	80c745a73f605a5995ffa0de9d345f4a8f31e06362145132a4880919b95e5d71
+profile/profile/first.c	declared	GPL-2.0-only	c9bbc063b33f1009761470bbf2017f2490219741a733496880f814a9b9f723ba
+profile/profile/gs316_window.c	declared	GPL-2.0-only	6d338a471da165a73df51745d5637240ea01d100a5849e24a0cf4b23434d8a23
+profile/profile/guard.list	data	Settings, list or empty marker	804c43a89498d2de0a343cf90d7924c34c359acf435c0b13f69673989747598d
+profile/profile/image.c	declared	MIT	6b441378b3dd461c526a9946fce723b7eaa317fc7dd1a7e9ade11e353513a458
+profile/profile/inherit.c	declared	MIT	29f67196475132f5086283d7922ef7f67fc7ae6d6c1a29f051fa592a9a7f9dc7
+profile/profile/poe/budget.h	declared	MIT	a3db662dc13dc03c9411627b96f092a729c9f058a221d51905225b6f3052c83f
+profile/profile/poe/channel.h	declared	MIT	5740c1f653a709fc240c3aafd8eae4cab7ea650a6ef8e245eb806eb4733e6f22
+profile/profile/poe/issue.h	extracted	MIT	e17e4d7bd13566c075b6bacf019b6fe1af47d5b36f7eaf4d648f7a7e1de464a5
+profile/profile/poe/port_policy.h	declared	MIT	eaa7f12c95d26ab7928f7231e6d68e0868da7f0d77336751447b544db293e4b7
+profile/profile/poe/ports.c	declared	MIT	176a6c1dd8cb99ca262a40326673b4abfa437a31ce2c926d4d37686223125d7a
+profile/profile/poe/profile.h	declared	MIT	d7a4b85ee43cf69c445b6927be675ee3523778afb1e02e5b4490469a2970442a
+profile/profile/poe/pse.c	declared	MIT	43c5032f859f523b94e07f14d6216a011ed17f7de2a65637860f0d7d500cc100
+profile/profile/poe/restore.h	declared	MIT	488106ef048763bda902153ed6ee20e6e4d903307771117d9e24188802da6484
+profile/profile/poe/saved.h	declared	MIT	ac30469ca8d44861f68724b682bbce2622519f77decb0e9433fcbf96b8fb0991
+profile/profile/poe/serial.h	declared	MIT	9399c0d6dbdb7bb3232edc8dc6b235a2d7c7a7fb802bfe9d638f07d382eb2539
+profile/profile/ports/patch.py	project	MIT	8f035fb414fa33fec7ccd51bc93697604eb990aa7ade89e1abb211d405bc804b
+profile/profile/ports/policy.inc	declared	GPL-2.0-only	a62a049ad42d461c428b7c6e51e6696ddc8dc7f2c65d77143828e90b5329a31e
+profile/profile/read-store.h	declared	MIT	659132d05aad71da2a2d834a3ffb0e6f3be9b172f05980032b8ef4d68adef98e
+profile/profile/root/etc/config/dropbear	upstream	OpenWrt GPL-2.0-only	9544a1e590392713cc924e6e2dd44305eac80124855338b7149e7e2ac513caf2
+profile/profile/root/etc/config/ep1route	project	MIT	992ab8bfd5d4317c29ee0516ce50f700a3a113a0428bf3525bad90fc6b5359f3
+profile/profile/root/etc/config/ep1rstp	project	MIT	2c405c58ff959bf35dbd70d1ed7e6fe04903343188fbc5b96b8db12e0f7bc983
+profile/profile/root/etc/config/firewall	upstream	firewall4 ISC package / replacement configuration	b40c08c1ed4d7fd928570e89943282aff862cc0c0adcc5d87d387f9099eb91db
+profile/profile/root/etc/config/network	project	MIT	46456a4a73a55c7e4ddad2afb06e8597df11e59f5a514d3a6a164a013d7fb0c8
+profile/profile/root/etc/ep1-ui.nft	project	MIT	902d31c64f4d41d427d9064df42bef4a90021b66a4a3a2f24a9d6bdc0a3e4d94
+profile/profile/root/etc/gs316ep-build	data	Settings, list or empty marker	e8436701e43a127197c6da636f870642f7945c5a8a0a1257f7d9a45a3a8d221e
+profile/profile/root/etc/hotplug.d/iface/93-ep1-mgmt	project	MIT	84141ec16f6cf4594c6ec54c287bf7d1a4fa53f53d8472bf9a5afb6b9e3e6028
+profile/profile/root/etc/init.d/dropbear	upstream	OpenWrt GPL-2.0-only	8d04a2e17617b17f7cfc0987395958a2f43e0a9fb9cfd19011f71e21e996c278
+profile/profile/root/etc/init.d/ep1budget	project	MIT	4fd495b438b196770912639bcdc7d606e151ffaee915eb45c741424b36ccca29
+profile/profile/root/etc/init.d/ep1led	project	MIT	524b7c992b23a4316570067b61eb3d9c5f9865f36af1655f59868b779691c701
+profile/profile/root/etc/init.d/ep1log	project	MIT	6d93e4f0a734101217b3f63611a5e531182995cc05d342b59e14f76eadaf5161
+profile/profile/root/etc/init.d/ep1route	project	MIT	8c777a41c196ca0cb565938c098e17860638a50799293281ff02e19f1238b452
+profile/profile/root/etc/init.d/ep1ui	project	MIT	8db2b49571bf250ea02567e8cf79371cf2b08c2fa06402c7345582a0c3246b8c
+profile/profile/root/etc/init.d/firstnet	project	MIT	0e294284eae51e56b3a92f01dc2a0a6937f4d200613f5c4e9bbd5c589ad7a246
+profile/profile/root/etc/rc.local	upstream	OpenWrt GPL-2.0-only	306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb
+profile/profile/root/etc/sysctl.d/99-local-switch.conf	project	MIT	3faf2793ca6795ed169e0ec5f5e6ef60710cc36f16e10e6072a6a8e4d62e5c52
+profile/profile/root/etc/uci-defaults/96-inherit	declared	MIT	576a227dcdd529b21f594bf20fd31c3f10a4ab83b88fb75566519a7d31ddbce7
+profile/profile/root/etc/uci-defaults/97-switch-address	project	MIT	ecb0ccca90ba1b317c60d753011ee4be30aea7399b98d8766683a50248726601
+profile/profile/root/etc/uci-defaults/98-ep1-log	project	MIT	6e120c724119ddedd9c9dc3627eb3a374e06a79975f6db6b4eb51e5487d7d016
+profile/profile/root/etc/uci-defaults/99-first-profile	project	MIT	40e0beaa2024e7bcca4f4c0aea1976ea6912a06be98d910eda55bb4fde86aa7f
+profile/profile/root/lib/preinit/80_mount_root	upstream	OpenWrt GPL-2.0-only	428990a9b82090204b205663469733d369cda56e76b4dc55fb95739ad5eea9a4
+profile/profile/root/lib/upgrade/keep.d/gs316	data	Update policy, version, public verification key or UI metadata	371a214611fc29eff4b46d43fe8576d000cbf16626193ada890cc89beff75159
+profile/profile/root/lib/upgrade/platform.sh	declared	GPL-2.0-only	082f4a410eeef622014f1cfc0e5dc14eb587471dbc1fe0323473b490480fe6a8
+profile/profile/root/usr/lib/gs316ep/metadata.json	data	Update policy, version, public verification key or UI metadata	2c606e90c0df6d8445612f0a19073d3cb34be262bdf663b5c0b6a72c08f36b48
+profile/profile/root/usr/lib/gs316ep/oem-supply	data	Settings, list or empty marker	85ef7dbfa21b280fe7e3084c2412576e27f9bb098e40b1bca6e1027bfa3d1f3d
+profile/profile/root/usr/lib/gs316ep/poe-off-expected	data	Settings, list or empty marker	01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b
+profile/profile/root/usr/lib/gs316ep/release	data	Update policy, version, public verification key or UI metadata	70cb699ca25bb70a2938464cb568121f065ea3264d85af9e4ed01d771c897f44
+profile/profile/root/usr/lib/gs316ep/upgrade.pub	data	Update policy, version, public verification key or UI metadata	883cb036886ae96e507ff172d46f09e6a54425b6c2db720c0d1acb82ae33e302
+profile/profile/root/usr/libexec/gs316-firstnet	project	MIT	db425c01333e16cbe7cd201e986d760de264dde190b0827fafc91948a701a9ea
+profile/profile/root/usr/libexec/gs316-keys	project	MIT	0e25aca4c2d91b815e4d737b28f8c061dbe1771fa3384482e6fd9ccc88814b46
+profile/profile/root/usr/libexec/gs316-maintain	declared	MIT	f7c77b03f33f7469940da0b93469b0d6b3b88374be47dd3ddd6d58194173bf9d
+profile/profile/root/usr/libexec/gs316ep-mgmt	project	MIT	ff83831074507814c912920edc82b64f010ef35257a645ff6076a8756a3507b3
+profile/profile/root/usr/libexec/gs316ep-power	project	MIT	da3d67e2800a95e47444c640978dea6c284dde1e9ddf2ea2cc8640ffa696874b
+profile/profile/root/usr/libexec/gs316ep-syslog	project	MIT	c230f8cf45e4cb858c2f84b1ac13da47273726c039efdbd26fa82d854e356842
+profile/profile/root/usr/libexec/gs316ep-vlans.awk	project	MIT	8f7746e3c6b373fb2427a75d40664cdc57b1ddbc3861cd60e24a7512cd8ac54e
+profile/profile/root/usr/sbin/gs316ep-led	project	MIT	82e76d48eafbf38b5841827709cd96c30ce6b0216ef24f291f5d9eeaed20fceb
+profile/profile/root/usr/sbin/gs316ep-route	declared	MIT	5c3f4047a479544fbe7257cae716c2bf3c226bfa48bf3b4174eba36fb5cd913b
+profile/profile/root/usr/sbin/gs316ep-status	project	MIT	e5fca3d8b93433632006446fba746778e6dddbde4bfe9aba6c76ea456a957262
+profile/profile/root/usr/share/gs316-first/index.html	project	MIT	9e8dbeffebc570378a21ea87c83a5636be183835a43b5f76af368c319225b9f3
+profile/profile/root/usr/share/luci/menu.d/luci-app-gs316ep-l3.json	project	MIT	29b29665e294549338cf4b29abb14c1cc14771190aa9e94af112414552b9b260
+profile/profile/root/usr/share/luci/menu.d/luci-app-gs316ep-maintain.json	data	Update policy, version, public verification key or UI metadata	3949ef1e1031f4ed8fb52d3c5f370ae9cdd8ecd9323db1e434d9c2f3ad038a9f
+profile/profile/root/usr/share/luci/menu.d/luci-app-gs316ep-poe.json	project	MIT	639d3f1928508a9b16495fa7866cfc97208badbe5de1f82f83e9f00400f245c6
+profile/profile/root/usr/share/luci/menu.d/luci-app-gs316ep-ports.json	project	MIT	ec8bd933e23034e52bdcb3a9c100dee1e9d3f880bf739770f4cbd69acebfefde
+profile/profile/root/usr/share/luci/menu.d/luci-app-gs316ep-portstp.json	project	MIT	f31908fa0c3f96b5c54b35bdb27777b1242256789779c89113d41e9242cc3f2b
+profile/profile/root/usr/share/luci/menu.d/luci-app-gs316ep-resources.json	project	MIT	7b85646ec1dcb69a1f6d7b1c0e7b1107d48504b1165b3a27ed519215ad3a7d43
+profile/profile/root/usr/share/luci/menu.d/luci-app-gs316ep-rstp.json	project	MIT	6a9ce3f8e5cda2ebeaa4236dd56dbe6d0ece59b61f22f1504e10a86c9c43b4f9
+profile/profile/root/usr/share/luci/menu.d/luci-app-gs316ep-zpower.json	project	MIT	8b1fa20d4ac39bb52f290339c53352cb2ca224acbadaa4acc4ebdaf8d8f76fea
+profile/profile/root/usr/share/luci/menu.d/luci-app-gs316ep.json	project	MIT	32d7bdbc4d9ad284256f979ec1401d1148e2f323f83f7042a8a7a83208e558e5
+profile/profile/root/usr/share/rpcd/acl.d/luci-app-gs316ep-l3.json	project	MIT	a45055da7b5919e3cd3862db677f3fe85483ec81c2cfa67b8974923fc659099a
+profile/profile/root/usr/share/rpcd/acl.d/luci-app-gs316ep-maintain.json	data	Update policy, version, public verification key or UI metadata	4acc25737df5f7fd37c9e0975dddb40f182a9057d49847ed7a9adfb35032370b
+profile/profile/root/usr/share/rpcd/acl.d/luci-app-gs316ep-poe-limits.json	project	MIT	4bff1300cdd71c6e2903f32e94b4b105f9124f4ea6e730b36a7e9c6b0950e76d
+profile/profile/root/usr/share/rpcd/acl.d/luci-app-gs316ep-poe.json	project	MIT	111c0f96dfb7f7e4964e767d36d3d32b34dddc16de5396e6b932619bb14bf7fe
+profile/profile/root/usr/share/rpcd/acl.d/luci-app-gs316ep-portstp.json	project	MIT	2e724b75deeed14fc8a3b6d37845d1a8b5d4fe216c1dd3d74824904d4906aa35
+profile/profile/root/usr/share/rpcd/acl.d/luci-app-gs316ep.json	project	MIT	077cd10ffe3227db1e5bf7c2803c475900b9213d7eb329725adf5006378d4284
+profile/profile/root/usr/share/rpcd/ucode/gs316ep	declared	MIT	6ea6468beb304933534cfec10caab8f985032527b4879c7b37ea77aa3e7755e5
+profile/profile/root/usr/share/rpcd/ucode/gs316ep-l3	project	MIT	af5ec82fe3b490c1ff9bbccdead8e08a0f5eb6b3a8f780e1ef43dbe2dcd2379d
+profile/profile/root/usr/share/rpcd/ucode/gs316ep-maintain	declared	MIT	ea13dcd45c2d51420046112c15a98a34f2667f3abb7848fa4541ad9218b84e64
+profile/profile/root/usr/share/rpcd/ucode/gs316ep-port-policy	declared	MIT	82b751d043e33a74b40806a86400dae431525ba6b5b39447feb2f2768ec7bf04
+profile/profile/root/usr/share/rpcd/ucode/gs316ep-portstp	declared	MIT	49e6e16265d05b2b03f1d38a701e0accf84f02018596207199ab334684531a55
+profile/profile/root/usr/share/rpcd/ucode/gs316ep-power	declared	MIT	085fb5eaa349285f29c2d2cf1e6b945ac2c667d24f955b48e48dd0dc63098661
+profile/profile/root/www/luci-static/resources/tools/gs316ep_memory.js	upstream	LuCI Apache-2.0 unchanged, minified	6866fd4d1a2b607a34a55cd7efc2a4260d52040aedcd24a7d59deff44844a728
+profile/profile/root/www/luci-static/resources/tools/gs316ep_overview.js	project	MIT	18844965684bcd06cef27779ee11d5b1046da0d3b6914ec87c85c4e509a953cb
+profile/profile/root/www/luci-static/resources/tools/gs316ep_ports.js	upstream	LuCI Apache-2.0 modified (editable/gs316ep_ports.js)	7e635cb8f189c9c8214ef8e651697b2a6c19f3592b0334c89bb8afceef8343ff
+profile/profile/root/www/luci-static/resources/tools/gs316ep_storage.js	upstream	LuCI Apache-2.0 unchanged, minified	ecd87b67c0b3be6a318b19c49186bcfcca7cd39a495df7e09f1569048b7f401b
+profile/profile/root/www/luci-static/resources/view/network/gs316ep-bridges.js	project	MIT	535966fb529c7e613c77d1b4f632a14a4ce2e905bebca453ad8c83ea27e9da02
+profile/profile/root/www/luci-static/resources/view/network/gs316ep-l3.js	project	MIT	664809c1709d2d0e248ad3af21557fd9a7b79979bd7a0b1d1802a168ccea7041
+profile/profile/root/www/luci-static/resources/view/network/gs316ep-poe-limits.js	project	MIT	fbee34aef18548c85f8d7f21f453e9ee00d918081fe37b86847795f16f6d19f4
+profile/profile/root/www/luci-static/resources/view/network/gs316ep-poe.js	project	MIT	fbee34aef18548c85f8d7f21f453e9ee00d918081fe37b86847795f16f6d19f4
+profile/profile/root/www/luci-static/resources/view/network/gs316ep-rstp-ports.js	project	MIT	f608816c2d2537aade66cc3ce9da78e9baa24abaf6199cd8b815034e95325041
+profile/profile/root/www/luci-static/resources/view/network/gs316ep-rstp.js	project	MIT	535966fb529c7e613c77d1b4f632a14a4ce2e905bebca453ad8c83ea27e9da02
+profile/profile/root/www/luci-static/resources/view/status/gs316ep-live.js	project	MIT	401d3a0452e4c4a50316030b8a1e14544c3e98a1ec9e8f67d85c3a75c931ae54
+profile/profile/root/www/luci-static/resources/view/status/gs316ep-ports.js	project	MIT	261c471a29a249bd58922ea89049c068619c6db133a36e1577772bb5d17f2bb7
+profile/profile/root/www/luci-static/resources/view/status/gs316ep-resources.js	project	MIT	f429876f71434fd152041e9a63ae1f128570196c6a31e9103263b80bff4de725
+profile/profile/root/www/luci-static/resources/view/status/gs316ep.js	project	MIT	401d3a0452e4c4a50316030b8a1e14544c3e98a1ec9e8f67d85c3a75c931ae54
+profile/profile/root/www/luci-static/resources/view/status/include/30_network.js	upstream	LuCI Apache-2.0 modified (editable/30_network.js)	a708e307e048cbfb5f5536039abae6ea17d46157a027923e1a270df1caa240b9
+profile/profile/root/www/luci-static/resources/view/system/gs316ep-maintain.js	declared	MIT	834777d5e093a3e65479185d456096c011c4466127fa53e768f57c08631047f5
+profile/profile/status/patch.py	project	MIT	75a29642f37c2d42cebc0b54c473815761e97b862ba1d343a4fb5d531b9d0f2d
+profile/profile/status/snapshot.inc	declared	GPL-2.0-only	38bb5a617ab05548f4fdd134550b0b1af46c31fe4e851f9f254ed3663f59d63f
+profile/profile/test-first.py	project	MIT	4008ac8395444323ff9e61bd26914dde6db9d9cd559e48d8113a3b46e4636bb2
+profile/profile/watch.c	declared	GPL-2.0-only	f093c49260e82d2449592782d15a8029bd3c0d5844242816ab37e2abebd28c6f
+input/compile.sh	declared	MIT	8c18682ddea79cf83d6efc8350f61e9da9d01326ac4dac9d75199ce892e1abdb
+input/device.mk	upstream	OpenWrt GPL-2.0-only	b59dbb28b464e0ceecb3528b5208b83453c3dae4a384eca63a4eca5e0b09f471
+input/guard.py	project	MIT	f9ce4c5b93ea334cb1cb360c5c8c7eb676f649ecc4f257214b31e8671ed5c11d
+input/rtl8382_netgear_gs316ep.dts	declared	GPL-2.0-or-later OR MIT	ebb9d08294ca2b91e4cc3f92b65edb8ab66130480b23238afb0f060bbafff39b
+input/rtl838x-lag.patch	upstream	GPL-2.0-only	d1d0452eeb99a136365073767dc21ac7313a7ff13317ee7da0306d3c838900e5
+input/rtl838x-next-hop.patch	upstream	GPL-2.0-only	791b13de19eafd82f1db57ca185b2595828b1c538b91f9bc8d14d43308596e77
+input/seed	data	Settings, list or empty marker	5259b562838a709e8c7d35b38edadfeded24ce292388b2f5beb863411461c8b3

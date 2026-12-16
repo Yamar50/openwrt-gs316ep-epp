@@ -1,0 +1,21 @@
+Source	Terms	Change
+luci/modules/luci-mod-status/htdocs/luci-static/resources/view/status/include/30_network.js	Apache-2.0	Reuse overview widgets and avoid redundant network requests.
+openwrt/package/base-files/files/lib/preinit/80_mount_root	OpenWrt GPL-2.0-only	Handle the switch root filesystem at boot.
+openwrt/package/base-files/files/etc/rc.local	OpenWrt GPL-2.0-only	Use the switch boot profile.
+openwrt/package/network/services/dropbear/files/dropbear.init	OpenWrt GPL-2.0-only	Require registered keys and select Ed25519 host keys.
+openwrt/package/network/services/dropbear/files/dropbear.config	OpenWrt GPL-2.0-only	Set the SSH access policy.
+firewall4/root/etc/config/firewall	ISC package	Set the initial management policy.
+luci/modules/luci-mod-status/htdocs/luci-static/resources/view/status/include/29_ports.js	Apache-2.0	Defer port icon activation.
+luci/modules/luci-mod-system/htdocs/luci-static/resources/view/system/flash.js	Apache-2.0	Keep backup, restore and reset. Remove the generic flashing action after minification. See profile/profile/assemble.py.
+openwrt/target/linux/realtek/base-files/lib/upgrade/platform.sh	GPL-2.0-only	Replace the Realtek platform handler with the GS316 update and recovery procedure.
+ustp/CMakeLists.txt	GPL-2.0 package, see individual headers	Add RSTP monitoring, port policy and fast ageing.
+ustp/bridge_track.c	GPL-2.0 package, see individual headers	Add RSTP monitoring, port policy and fast ageing.
+ustp/mstp.h	GPL-2.0 package, see individual headers	Add RSTP monitoring, port policy and fast ageing.
+openwrt/target/linux/realtek/files-6.18/drivers/net/dsa/rtl83xx/l2.c	GPL-2.0-only	Modify LAG, next-hop and STP handling for the RTL838x switch.
+openwrt/target/linux/realtek/files-6.18/drivers/net/dsa/rtl83xx/lag.c	GPL-2.0-only	Modify LAG, next-hop and STP handling for the RTL838x switch.
+openwrt/target/linux/realtek/files-6.18/drivers/net/dsa/rtl83xx/otto_dsa.h	GPL-2.0-only	Modify LAG, next-hop and STP handling for the RTL838x switch.
+openwrt/target/linux/realtek/files-6.18/drivers/net/dsa/rtl83xx/stp.c	GPL-2.0-only	Modify LAG, next-hop and STP handling for the RTL838x switch.
+openwrt/target/linux/realtek/files-6.18/drivers/net/ethernet/realtek/rtl838x_eth.c	GPL-2.0-only	Modify LAG, next-hop and STP handling for the RTL838x switch.
+openwrt/package/network/services/ustp/files/ustpd.init	OpenWrt GPL-2.0-only	Start RSTP earlier.
+openwrt/target/linux/realtek/image/rtl838x.mk	OpenWrt GPL-2.0-only	Add a switch image definition.
+openwrt/target/linux/realtek/rtl838x/config-6.18	OpenWrt GPL-2.0-only	Select the flash layout.

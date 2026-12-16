@@ -1,0 +1,15 @@
+{
+  "admin/network/gs316ep-l3": {
+    "title": "ASIC L3ルーティング",
+    "order": 13,
+    "action": {
+      "type": "view",
+      "path": "network/gs316ep-l3"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-gs316ep-l3"
+      ]
+    }
+  }
+}

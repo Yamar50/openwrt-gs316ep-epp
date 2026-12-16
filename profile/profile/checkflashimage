@@ -1,0 +1,236 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Read-only validator for GS316EP/EPP runtime files, independent of the packer."""
+import argparse
+import hashlib
+import json
+import lzma
+import os
+import re
+import stat
+import struct
+import sys
+import zlib
+
+HEADER = struct.Struct(">7I4B16sII8s")
+BOARD = b"GS316EP".ljust(16, b"\0")
+ROOT = 4 << 20
+LIMIT = ROOT + (7 << 20)  # leave the settings partition untouched
+UNPACK_LIMIT = (63 << 20) - 1
+FDT_MAGIC = b"\xd0\x0d\xfe\xed"
+LZMA = bytes.fromhex("5d00000004ffffffffffffffff")
+
+
+class Invalid(ValueError):
+    pass
+
+
+def require(ok, reason):
+    if not ok:
+        raise Invalid(reason)
+
+
+def read_image(path):
+    # Do not wait on a FIFO or read a block device. Bound reads even if the file grows.
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_NOCTTY", 0))
+    with os.fdopen(fd, "rb") as src:
+        meta = os.fstat(fd)
+        require(stat.S_ISREG(meta.st_mode), "regular file required")
+        require(HEADER.size < meta.st_size <= LIMIT, "file size outside runtime area")
+        data = src.read(meta.st_size + 1)
+        require(len(data) == meta.st_size, "file changed while reading")
+        return data
+
+
+def check_tree(blob, split):
+    """Walk the appended FDT, reading its actual root and partition properties."""
+    require(56 <= len(blob) <= 1024 * 1024, "DTB length")
+    magic, size, tree, names, reserve, version, compat, _, ns, ts = struct.unpack_from(">10I", blob)
+    end = tree + ts
+    require(magic == 0xd00dfeed and size == len(blob) and version == 17 and compat <= version,
+            "DTB header")
+    require(reserve >= 40 and reserve % 8 == 0 and reserve + 16 <= tree and tree % 4 == 0
+            and ts >= 12 and tree < end <= names and names + ns <= size, "DTB ranges")
+    pos, stack, seen, parts = tree, [], set(), {}
+    root = None
+
+    def word():
+        nonlocal pos
+        require(pos + 4 <= end, "truncated DTB token")
+        value, = struct.unpack_from(">I", blob, pos)
+        pos += 4
+        return value
+
+    while pos < end:
+        tag = word()
+        if tag == 1:
+            stop = blob.find(b"\0", pos, end)
+            require(stop >= pos and len(stack) < 64, "DTB node")
+            name = blob[pos:stop]
+            require((not stack and not name and root is None) or (stack and name and b"/" not in name),
+                    "DTB node name")
+            path = tuple(x[0] for x in stack) + (name,)
+            require(path not in seen, "duplicate DTB node")
+            seen.add(path)
+            stack.append((name, {}))
+            pos = (stop + 4) & ~3
+        elif tag == 2:
+            require(stack, "unexpected DTB node end")
+            name, props = stack.pop()
+            if not stack:
+                root = props
+            elif stack[-1][0] == b"partitions" and name.startswith(b"partition@"):
+                label = props.get(b"label")
+                require(label and label not in parts, "duplicate or missing partition label")
+                parts[label] = props.get(b"reg")
+        elif tag == 3:
+            length, offset = word(), word()
+            require(stack and offset < ns and pos + length <= end, "DTB property")
+            stop = blob.find(b"\0", names + offset, names + ns)
+            require(stop > names + offset, "DTB property name")
+            prop = blob[names + offset:stop]
+            require(prop not in stack[-1][1], "duplicate DTB property")
+            stack[-1][1][prop] = blob[pos:pos + length]
+            pos = (pos + length + 3) & ~3
+        elif tag == 9:
+            require(not stack and pos == end and root is not None, "incomplete DTB")
+            break
+        else:
+            require(tag == 4, "unknown DTB token")
+    else:
+        raise Invalid("missing DTB terminator")
+    require(root.get(b"compatible") == b"netgear,gs316ep\0realtek,rtl838x-soc\0", "DTB board")
+    if split:
+        # Expected board layout. The file begins at flash offset 0x300000.
+        layout = {b"kernel\0": (0x300000, ROOT), b"rootfs\0": (0x700000, LIMIT - ROOT),
+                  b"rootfs_data\0": (0xe00000, 0x380000), b"runtime2\0": (0x1180000, 0xe80000)}
+        for label, pair in layout.items():
+            require(parts.get(label) == struct.pack(">II", *pair), "DTB partition layout")
+    else:
+        require(b"image0\0" in parts and b"rootfs\0" not in parts, "initramfs DTB layout")
+
+
+def check_squashfs(rom):
+    require(len(rom) >= 96, "short SquashFS superblock")
+    magic, count, _, block, frags, codec, shift, _, ids, major, minor, root, used, idtab, xattr, inode, directory, frag, export = struct.unpack_from("<5I6H8Q", rom)
+    require(magic == 0x73717368 and (major, minor) == (4, 0), "SquashFS format")
+    require(codec == 4 and 12 <= shift <= 20 and block == 1 << shift, "SquashFS XZ/block size")
+    require(used == len(rom) and count and ids, "SquashFS length or counts")
+    require(96 <= inode <= inode + (root >> 16) < directory < idtab < used, "SquashFS tables")
+    require((root & 65535) < 8192 and idtab + 8 * ((ids + 2047) // 2048) <= used, "SquashFS index")
+    absent = (1 << 64) - 1
+    require(not frags or frag != absent, "SquashFS fragment index")
+    for table in (frag, export, xattr):
+        require(table == absent or directory < table <= used - 8, "SquashFS optional table")
+    def metadata(start, stop):
+        require(96 <= start and start + 2 <= stop <= used, "SquashFS metadata offset")
+        header, = struct.unpack_from("<H", rom, start)
+        length = header & 0x7fff
+        end = start + 2 + length
+        require(0 < length <= 8192 and end <= stop, "SquashFS metadata length")
+        chunk = rom[start+2:end]
+        if not (header & 0x8000):
+            xz = lzma.LZMADecompressor(format=lzma.FORMAT_XZ, memlimit=16 << 20)
+            chunk = xz.decompress(chunk, max_length=8193)
+            require(xz.eof and not xz.unused_data and 0 < len(chunk) <= 8192, "SquashFS XZ metadata")
+        return end, chunk
+
+    pos = inode
+    found = False
+    for _ in range(4096):
+        at = pos
+        pos, chunk = metadata(at, directory)
+        if at == inode + (root >> 16):
+            off = root & 0xffff
+            require(off + 16 <= len(chunk) and struct.unpack_from("<H", chunk, off)[0] in (1, 8),
+                    "SquashFS root directory inode")
+            found = True
+        if pos == directory:
+            break
+    require(found and pos == directory, "SquashFS inode chain")
+    metadata(directory, idtab)
+    id_data, = struct.unpack_from("<Q", rom, idtab)
+    require(id_data > directory, "SquashFS ID offset")
+    metadata(id_data, idtab)
+    return count
+
+
+def check_openwrt(data, split):
+    stop = ROOT if split else len(data)
+    pos = data.find(LZMA, HEADER.size, min(stop, 0x40000))
+    require(pos > 1024 and b"rt-loader" in data[64:pos], "OpenWrt loader or LZMA header")
+    stream = lzma.LZMADecompressor(format=lzma.FORMAT_ALONE, memlimit=96 << 20)
+    kernel = stream.decompress(data[pos:stop], max_length=UNPACK_LIMIT + 1)
+    require(stream.eof and len(kernel) <= UNPACK_LIMIT, "LZMA end or expansion limit")
+    require(not stream.unused_data.strip(b"\0"), "nonzero data after kernel")
+    dtb = kernel.rfind(FDT_MAGIC)
+    require(dtb > 0, "missing DTB")
+    check_tree(kernel[dtb:], split)
+    detail = {"expanded_bytes": len(kernel), "dtb_bytes": len(kernel) - dtb}
+    if split:
+        detail["inodes"] = check_squashfs(memoryview(data)[ROOT:])
+    else:
+        require(b"070701" in kernel and b"TRAILER!!!\0" in kernel, "missing initramfs")
+    return detail
+
+
+def verify(data, profile="auto", expect_version=None, sha256=None):
+    require(HEADER.size < len(data) <= LIMIT, "file size outside runtime area")
+    magic, hcrc, _, size, load, entry, dcrc, system, arch, kind, comp, board, outer, total, raw = HEADER.unpack_from(data)
+    require(magic == 0x27051956 and (system, arch, kind) == (5, 5, 2), "Linux/MIPS uImage")
+    require(board == BOARD, "board field")
+    require(re.fullmatch(rb"[0-9]\.[0-9]\.[0-9]\.[0-9]\x00", raw), "version field")
+    version = raw[:-1].decode("ascii")
+    require(expect_version is None or expect_version == version, "unexpected version")
+    require(total == len(data) and size == total - HEADER.size, "payload or total length")
+    header = bytearray(data[:HEADER.size])
+    header[32:] = bytes(32)
+    payload = memoryview(data)[HEADER.size:]
+    require(zlib.crc32(payload) == dcrc, "payload CRC")
+    require(zlib.crc32(payload, zlib.crc32(header)) ^ 0xffffffff == outer, "outer CRC")
+    header[4:8] = bytes(4)
+    require(zlib.crc32(header) == hcrc, "uImage header CRC")
+    digest = hashlib.sha256(data).hexdigest()
+    require(sha256 is None or digest == sha256.lower(), "unexpected SHA-256")
+    if comp == 1:
+        detected = "stock"
+    else:
+        require(comp == 0, "unsupported compression")
+        detected = "openwrt" if data[ROOT:ROOT + 4] == b"hsqs" else "initramfs"
+    require(profile in ("auto", detected), "unexpected profile")
+    if detected == "stock":
+        require(load == 0x80000000 and load <= entry < load + UNPACK_LIMIT, "stock load/entry")
+        stream = zlib.decompressobj(31)
+        kernel = stream.decompress(payload, UNPACK_LIMIT + 1)
+        require(stream.eof and not stream.unused_data and entry - load < len(kernel) <= UNPACK_LIMIT,
+                "gzip integrity, size or entry")
+        detail = {"expanded_bytes": len(kernel)}
+    else:
+        require(load == entry == 0x80100000, "OpenWrt load/entry")
+        detail = check_openwrt(data, detected == "openwrt")
+    return {"board": "GS316EP", "version": version, "profile": detected, "bytes": total,
+            "sha256": digest, **detail}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("-B", default="GS316EP", choices=["GS316EP"], help="board ID shared by EP and EPP")
+    parser.add_argument("-O", default=32, type=int, choices=[32], help="board field offset in bytes")
+    parser.add_argument("--profile", choices=["auto", "stock", "openwrt", "initramfs"], default="auto")
+    parser.add_argument("--expect-version")
+    parser.add_argument("--sha256", help="trusted digest of the complete file")
+    parser.add_argument("--json", action="store_true")
+    parser.add_argument("image")
+    args = parser.parse_args()
+    try:
+        info = verify(read_image(args.image), args.profile, args.expect_version, args.sha256)
+    except (Invalid, OSError, zlib.error, lzma.LZMAError, struct.error) as err:
+        print("checkflashimage: rejected:", err, file=sys.stderr)
+        return 1
+    print(json.dumps(info, sort_keys=True) if args.json else
+          "OK {board} {version} {profile} bytes={bytes} sha256={sha256}".format(**info))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

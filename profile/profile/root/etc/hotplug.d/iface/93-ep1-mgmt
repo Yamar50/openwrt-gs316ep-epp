@@ -1,0 +1,15 @@
+#!/bin/sh
+# The management role follows the logical LAN, never the name of a bridge.
+if { [ "$INTERFACE" = lan ] || [ "$INTERFACE" = fallback ]; } && [ "$(cat /etc/gs316ep-build)" = GS316-DHCP ]; then
+    case "$ACTION" in
+        ifup|ifdown|ifupdate)
+            if /usr/libexec/gs316ep-mgmt sync; then
+                if [ "$ACTION" = ifup ] && ! pidof uhttpd >/dev/null && [ -x /etc/rc.d/S96ep1ui ]; then
+                    /etc/init.d/ep1ui start
+                fi
+            else
+                logger -t ep1ui 'Management role unavailable. No new LuCI access allowed.'
+            fi
+            ;;
+    esac
+fi

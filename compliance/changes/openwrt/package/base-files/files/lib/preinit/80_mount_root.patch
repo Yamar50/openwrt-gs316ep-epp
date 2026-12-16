@@ -1,0 +1,23 @@
+Modified for GS316EP/EPP, 2026-12-15. Handle the switch root filesystem at boot.
+OpenWrt GPL-2.0-only
+
+--- a/openwrt/package/base-files/files/lib/preinit/80_mount_root
++++ b/openwrt/package/base-files/files/lib/preinit/80_mount_root
+@@ -35,6 +35,17 @@
+ 
+ do_mount_root() {
+ 	mount_root start "$(compose_rootfs_mount_options)"
++    # Stop before netifd, user services or PoE if the board or first-boot overlay is wrong.
++    if [ "$(cat /etc/gs316ep-build)" != "GS316-DHCP" ] ||
++       [ -f /sysupgrade.tgz ] || [ -f /tmp/sysupgrade.tar ] ||
++       { [ ! -f /etc/.initial-GS316-DHCP ] && {
++         ! cmp -s /etc/config/network /rom/etc/config/network ||
++         ! cmp -s /etc/config/firewall /rom/etc/config/firewall ||
++         [ -e /etc/config/rpcd ] || [ -e /etc/dropbear/dropbear_ed25519_host_key ];
++       }; }; then
++        echo 'Unexpected build or stale settings. Keep links disconnected.' >/dev/console
++        while :; do sleep 60; done
++    fi
+ 	boot_run_hook preinit_mount_root
+ 	[ -f /sysupgrade.tgz -o -f /tmp/sysupgrade.tar ] && {
+ 		echo "- config restore -"

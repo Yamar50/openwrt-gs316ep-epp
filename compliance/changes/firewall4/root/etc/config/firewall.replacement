@@ -1,0 +1,43 @@
+Modified for GS316EP/EPP, 2026-12-15. Set the initial management policy.
+ISC package
+
+Upstream SHA-256 2cb256f13622d6d828843cbf97054ef9580c3cc3d0971b10a687c8e251a1a011
+
+config defaults
+    option input 'DROP'
+    option output 'ACCEPT'
+    option forward 'DROP'
+    option syn_flood '1'
+
+config zone
+    option name 'management'
+    list network 'lan'
+    list network 'fallback'
+    option input 'DROP'
+    option output 'ACCEPT'
+    option forward 'DROP'
+
+config rule
+    option name 'DHCP renew'
+    option family 'ipv4'
+    option src 'management'
+    option proto 'udp'
+    option src_port '67'
+    option dest_port '68'
+    option target 'ACCEPT'
+
+config rule
+    option name 'Management'
+    option family 'ipv4'
+    option src 'management'
+    option proto 'tcp'
+    option dest_port '22 80'
+    option target 'ACCEPT'
+
+config rule
+    option name 'Management echo'
+    option family 'ipv4'
+    option src 'management'
+    option proto 'icmp'
+    option icmp_type 'echo-request'
+    option target 'ACCEPT'

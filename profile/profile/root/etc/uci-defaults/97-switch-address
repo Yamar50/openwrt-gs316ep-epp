@@ -1,0 +1,12 @@
+#!/bin/sh
+(
+    set -e
+    mac=$(cat /sys/class/net/eth0/address)
+    echo "$mac" | grep -Eq '^[0-9a-f][02468ace](:[0-9a-f]{2}){5}$'
+    test "$mac" != 00:00:00:00:00:00
+    uci set network.switch.macaddr="$mac"
+    uci set network.management.macaddr="$mac"
+    if uci -q get network.lag1 >/dev/null; then
+        uci set network.lag1.ad_actor_system="$mac"
+    fi
+)

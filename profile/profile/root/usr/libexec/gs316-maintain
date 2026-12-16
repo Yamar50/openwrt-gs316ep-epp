@@ -1,0 +1,93 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# A file upload is never sufficient to begin an upgrade.
+set -u
+umask 077
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+. /lib/upgrade/platform.sh
+pending=/tmp/gs316-pending
+upload=/tmp/gs316-upload.bin
+fail() { echo "$1"; exit 1; }
+now() { cut -d. -f1 /proc/uptime; }
+ready() {
+    changes=$(uci changes) || return 1
+    [ ! -e /tmp/.failsafe ] && [ ! -e /tmp/sysupgrade ] &&
+    [ ! -e /sys/module/gs316_window ] && [ ! -e /tmp/sysupgrade.tgz ] &&
+    grep -q ' /rom squashfs ro,' /proc/mounts && grep -q ' /overlay jffs2 rw,' /proc/mounts &&
+    [ -f /etc/.initial-GS316-DHCP ] && grep -q '^root:\$' /etc/shadow &&
+    [ "$(uname -r)" = 6.18.64 ] && gs_layout closed &&
+    [ -z "$changes" ] && [ ! -e /var/run/uci-apply ] &&
+    [ "$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)" -gt 45000 ] &&
+    [ "$(df -k /tmp | awk 'END {print $4}')" -gt 30000 ] || return 1
+    for f in /lib/upgrade/platform.sh /usr/libexec/gs316-image /usr/libexec/gs316-maintain "$GS_LIB"/release \
+        "$GS_LIB"/metadata.json "$GS_LIB"/upgrade.pub "$GS_LIB"/gs316_window.ko "$GS_LIB"/window.sha256; do
+        cmp -s "$f" "/rom$f" || return 1
+    done
+    /usr/libexec/gs316ep-mgmt check >/dev/null || return 1
+    for f in $RAMFS_COPY_DATA $RAMFS_COPY_BIN /usr/bin/fwtool /sbin/mtd; do
+        [ -s "$f" ] || return 1
+    done
+}
+ticket() {
+    [ -d "$pending" ] && [ ! -L "$pending" ] &&
+    [ -n "$1" ] && [ "$(cat "$pending/token")" = "$1" ]
+}
+prepare() {
+    mode=$1
+    case "$mode" in stock|upgrade) ;; *) fail invalid;; esac
+    [ -f "$upload" ] && [ ! -L "$upload" ] || fail upload
+    rm -rf "$pending" || fail busy
+    mkdir "$pending" && cd "$pending" || fail busy
+    trap 'rm -rf "$pending"' EXIT
+    mv "$upload" input && [ "$(gs_hash input)" = "$2" ] || fail upload
+    ready || fail preflight
+    gs_model >model && cat "$GS_LIB/release" >source &&
+    cat /proc/sys/kernel/random/boot_id >boot || fail device
+    printf '%s\n' "$mode" >mode || fail busy
+    /usr/libexec/gs316-image extract "$mode" "$(cat source)" input >target || fail image
+    rm -f input
+    gs_hash payload >digest || fail image
+    if [ "$mode" = upgrade ]; then
+        printf 'GS316-DHCP-v1 %s\n' "$(cat digest)" >manifest &&
+        { echo 'untrusted comment: GS316-DHCP-v1'; cat signature; } >proof || fail image
+    fi
+    gs_auth "$mode" "$(cat digest)" || fail signature
+    cat /proc/sys/kernel/random/uuid >token && now >created || fail busy
+    printf 'checked %s %s %s %s %s\n' "$(cat token)" "$(cat model)" "$(cat source)" "$(cat target)" "$2"
+    trap - EXIT
+}
+start() {
+    ticket "$1" && cd "$pending" && [ "$(cat mode)" = "$2" ] || fail stale
+    age=$(( $(now) - $(cat created) ))
+    [ "$age" -ge 0 ] && [ "$age" -le 300 ] &&
+    [ "$(cat boot)" = "$(cat /proc/sys/kernel/random/boot_id)" ] || fail stale
+    ready || fail preflight
+    gs_auth "$2" "$(cat digest)" || fail signature
+    cp payload update.bin && fwtool -I "$GS_LIB/metadata.json" update.bin &&
+    gs_hash update.bin >sealed || fail metadata
+    mv "$pending" "$GS_JOB" || fail busy
+    if ! /sbin/sysupgrade -T -n "$GS_JOB/update.bin" </dev/null >check.log 2>&1; then
+        rm -rf "$GS_JOB"
+        fail sysupgrade
+    fi
+    # The detached worker must not inherit the RPC pipe or the lock.
+    /usr/bin/setsid /usr/libexec/gs316-maintain launch "$1" 9>&- </dev/null >run.log 2>&1 &
+    echo queued
+}
+if [ "${1:-}" = launch ]; then
+    [ -s "$GS_JOB/token" ] && [ "$(cat "$GS_JOB/token")" = "${2:-}" ] &&
+    mkdir "$GS_JOB/started" || exit 1
+    sleep 3
+    # procd can terminate ubus before the caller receives a reply. Stage 2
+    # still needs the sealed files. Leave this boot's job locked once dispatched.
+    exec /sbin/sysupgrade -n "$GS_JOB/update.bin"
+fi
+exec 9>/var/lock/gs316-maintain.lock
+flock -n 9 || fail busy
+[ ! -e "$GS_JOB" ] || fail busy
+case "${1:-}" in
+    inspect) prepare "$2" "$3";;
+    cancel) ticket "$2" || fail stale; rm -rf "$pending" && echo cancelled;;
+    confirm) start "$2" "$3";;
+    *) fail invalid;;
+esac

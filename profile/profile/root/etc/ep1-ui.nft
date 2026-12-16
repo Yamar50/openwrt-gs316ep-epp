@@ -1,0 +1,8 @@
+# The loader defines ep1_ingress as the verified management ifindex.
+table inet ep1_luci {
+ chain input {
+  type filter hook input priority -5; policy accept;
+  tcp dport 80 iif $ep1_ingress accept
+  tcp dport 80 drop
+ }
+}

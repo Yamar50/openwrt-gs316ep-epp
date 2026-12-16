@@ -1,0 +1,10 @@
+Modified for GS316EP/EPP, 2026-12-15. Select the flash layout.
+OpenWrt GPL-2.0-only
+
+--- a/openwrt/target/linux/realtek/rtl838x/config-6.18
++++ b/openwrt/target/linux/realtek/rtl838x/config-6.18
+@@ -266,3 +266,4 @@
+ CONFIG_WATCHDOG_CORE=y
+ CONFIG_ZLIB_DEFLATE=y
+ CONFIG_ZLIB_INFLATE=y
++# CONFIG_MTD_SPLIT_SQUASHFS_ROOT is not set

@@ -1,0 +1,7 @@
+{
+ "luci-app-gs316ep": {
+  "description": "GS316EP/EPP status and explicit PoE channel changes",
+  "read": { "ubus": { "gs316ep.status": ["get"] } },
+  "write": { "ubus": { "gs316ep.poe": ["set"], "gs316ep.routing": ["set"] } }
+ }
+}

@@ -1,0 +1,4 @@
+Modified for GS316EP/EPP, 2026-12-16. Replace the Realtek platform handler with the GS316 update and recovery procedure.
+GPL-2.0-only
+Upstream SHA-256 d1eaf1440d38f952de903531292b7571589a313fa4eefe2214e01687f0ba1c77
+Installed SHA-256 082f4a410eeef622014f1cfc0e5dc14eb587471dbc1fe0323473b490480fe6a8

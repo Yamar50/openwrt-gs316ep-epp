@@ -1,0 +1,9 @@
+#!/bin/sh
+uci -q batch <<'UCI'
+set system.@system[0].hostname='GS316-DHCP'
+set system.@system[0].timezone='UTC'
+set system.@system[0].log_size='256'
+set system.@system[0].log_buffer_size='256'
+set system.@system[0].log_file='/tmp/gs316ep.log'
+set system.@system[0].log_remote='0'
+UCI

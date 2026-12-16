@@ -1,0 +1,29 @@
+Modified for GS316EP/EPP, 2026-12-15. Defer port icon activation.
+Apache-2.0
+
+--- a/luci/modules/luci-mod-status/htdocs/luci-static/resources/view/status/include/29_ports.js
++++ b/luci/modules/luci-mod-status/htdocs/luci-static/resources/view/status/include/29_ports.js
+@@ -1,3 +1,5 @@
++// Modified 2026-12-15 for GS316EP/EPP. Delay both port icons until a live view needs them.
++// SPDX-License-Identifier: Apache-2.0
+ 'use strict';
+ 'require baseclass';
+ 'require fs';
+@@ -338,7 +340,7 @@
+ 	if (l3dev)
+ 		span.appendChild(E('img', {
+ 			'title': l3dev.getI18n(),
+-			'src': L.resource('icons/%s%s.svg'.format(l3dev.getType(), l3dev.isUp() ? '' : '_disabled'))
++			'data-gs316ep-icon': L.resource('icons/%s%s.svg'.format(l3dev.getType(), l3dev.isUp() ? '' : '_disabled'))
+ 		}));
+ 	else
+ 		span.appendChild(E('em', _('(no interfaces attached)')));
+@@ -509,7 +511,7 @@
+ 
+ 			ifaceboxChildren.push(
+ 				E('div', { 'class': 'ifacebox-body' }, [
+-					E('img', { 'src': L.resource('icons/port_%s.svg').format(portIcon) }),
++					E('img', { 'data-gs316ep-icon': L.resource('icons/port_%s.svg').format(portIcon) }),
+ 					E('br'),
+ 					formatSpeed(carrier, speed, duplex)
+ 				]),

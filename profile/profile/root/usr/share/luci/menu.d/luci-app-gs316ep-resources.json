@@ -1,0 +1,8 @@
+{
+  "admin/status/gs316ep-resources": {
+    "title": "メモリーとストレージ",
+    "order": 8,
+    "action": { "type": "view", "path": "status/gs316ep-resources" },
+    "depends": { "acl": [ "luci-mod-status-index", "luci-mod-status-index-storage" ] }
+  }
+}

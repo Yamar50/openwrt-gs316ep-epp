@@ -1,0 +1,425 @@
+#!/bin/sh
+# Fixed commands only. A changed forward policy requires renewed validation.
+set -eu
+dir=/sys/kernel/debug/ep1route
+sys4=/proc/sys/net/ipv4/ip_forward
+sys6=/proc/sys/net/ipv6/conf/all/forwarding
+# Only the display path is read-only and never submits a policy.
+# All writers, including manual configuration and renewals, still serialize.
+if [ "$1" != info ]; then
+    exec 9>/var/lock/ep1route.lock
+    flock -x 9
+fi
+# Complete canonical fw4 images. Only the authenticated management name
+# and the verified, same-bridge VLAN set may vary within each template.
+reviewed() {
+    case "$1" in
+        5d71bc0e87177258dee729bcd5bc5e56021e05e689de847d8a6b9da9fce87ea0|\
+        2188169ba8a4d636ac4c9082b6b4e7cd689deb903670da058522d26a05169880|\
+        4b31111e745895a22f44dc98e25a6f0f3f7ba275a3b08b131b11f76deac7feb8) return 0;;
+        *) return 1;;
+    esac
+}
+routed() (
+    umask 077
+    t=$(mktemp -d /tmp/ep1policy.XXXXXX) || exit 1
+    trap 'rm -f "$t/nft" "$t/canonical" "$t/ids"; rmdir "$t"' EXIT
+    nft -s list table inet fw4 > "$t/nft" &&
+        awk -v mgmt="$mgmt" -v net=/sys/class/net -v dest="$t/ids" -f /usr/libexec/gs316ep-vlans.awk /proc/net/vlan/config "$t/nft" > "$t/canonical" &&
+        reviewed "$(sha256sum "$t/canonical" |cut -d ' ' -f1)" &&
+        test -s "$t/ids" &&
+        cat "$t/ids"
+)
+v4ok() {
+    [ "$(cat "$sys4")" = 1 ] && rules4
+}
+rules4() {
+    [ "$(ip -4 rule show | sha256sum | cut -d ' ' -f1)" = 9c5a5da4d2fed0fc728c29fa9e528ee77fef45a7bbc3e7c4cc17fc3072f570c5 ]
+}
+v6ok() {
+    [ "$(cat "$sys6")" = 1 ] && rules6
+}
+rules6() {
+    [ "$(ip -6 rule show | sha256sum | cut -d ' ' -f1)" = 559a240d151fe44b9dca9f57bf18f175094663788549eb13be3a3bae9e3ed93a ]
+}
+candidates() {
+    v4ok || v6ok || { echo network; return; }
+    eligible
+}
+poll_eligible() {
+        [ "$(nft list tables | sort)" = "table inet ep1_luci
+table inet fw4" ] &&
+        mgmt=$(/usr/libexec/gs316ep-mgmt check) ||
+        { echo firewall; return; }
+    routed || echo firewall
+}
+eligible() {
+    [ -z "$(uci changes network)" ] &&
+    [ -z "$(uci changes firewall)" ] &&
+        [ "$(nft list tables | sort)" = "table inet ep1_luci
+table inet fw4" ] &&
+        mgmt=$(/usr/libexec/gs316ep-mgmt check) ||
+        { echo firewall; return; }
+    routed || echo firewall
+}
+# Keep the default "all" behavior for an untouched 9.1 configuration.
+settings() {
+    enabled=$(uci -q get ep1route.ipv4.enabled) || return 1
+    ipv6=$(uci -q get ep1route.ipv4.ipv6 || echo 0)
+    case "$ipv6" in 0|1) ;;*) return 1;;esac
+    limit=$(uci -q get ep1route.ipv4.limit || echo 32)
+    targets=$(uci -q get ep1route.ipv4.targets || echo all)
+    case "$enabled" in 0|1) ;;*) return 1;;esac
+    case "$limit" in [1-9]|[12][0-9]|3[0-2]) ;;*) return 1;;esac
+    case "$targets" in all) ;; ''|*[!0-9,]*) return 1;; esac
+    [ "$(uci -q get ep1route.ipv4)" = offload ] && [ -z "$(uci changes ep1route)" ]
+}
+# Pre-upgrade UCI has only ASIC preferences. Until a mode is saved,
+# report actual kernel settings, and never implicitly enable forwarding.
+read_modes() {
+    managed=0
+    want4=$(uci -q get ep1route.ipv4.linux4 || echo -)
+    want6=$(uci -q get ep1route.ipv4.linux6 || echo -)
+    case "$want4$want6" in
+        --) want4=$(cat "$sys4");want6=$(cat "$sys6");;
+        00|01|10|11) managed=1;;
+        *) return 1;;
+    esac
+}
+# The full zone was authenticated first. Only allow a sorted, complete subset.
+subset() {
+    case "$1" in 'allow '*) ;; *) return 1;; esac
+    if [ "$2" = all ]; then echo "$1";return; fi
+    case "$2" in ''|*[!0-9,]*) return 1;;esac
+    printf '%s\n' "$1" | awk -v csv="$2" '
+      { n=split(csv,a,",");j=1; out=$1 " " $2
+        if(n<2 || n>64)exit 1
+        for(i=3;i<=NF && j<=n;i++){
+            split($i,v,":")
+            if ("v" v[1]=="v" a[j]){out=out " " $i;j++}
+        }
+        if(j!=n+1)exit 1
+        print out
+      }'
+}
+policy() {
+    settings || { echo firewall; return; }
+    [ "$enabled$ipv6" != 00 ] || { echo disabled; return; }
+    complete=$(candidates)
+    case "$complete" in 'allow '*) subset "$complete" "$targets" || echo firewall;; *) echo "$complete";; esac
+}
+submit() {
+    case "$1" in
+        # BusyBox printf on this MIPS image splits the final newline into
+        # another iovec. The kernel policy file needs a single complete write.
+        'allow '*) family=policy
+            if [ "$enabled" = 1 ] && v4ok; then family=allow; fi
+            if [ "$ipv6" = 1 ] && v6ok; then
+                if [ "$family" = allow ]; then family=dual; else family=six;fi
+            fi
+            if [ "$family" = policy ]; then echo policy >"$dir/policy"; return; fi
+            echo "$family @$limit ${1#allow }" >"$dir/policy";;
+        *) echo "$1" >"$dir/policy";;
+    esac
+}
+config=/etc/config/ep1route
+revision() {
+    sums=$(sha256sum "$config" /etc/config/network /etc/config/firewall /proc/net/vlan/config) || return 1
+    bits=${2:-$(cat "$sys4")$(cat "$sys6")}
+    printf '%s\n%s\n%s\n' "$sums" "$1" "$bits" |sha256sum |cut -d' ' -f1
+}
+# SPDX-License-Identifier: MIT
+# Render-only hint from the last check. No writer reads this file.
+hint=/var/run/ep1-display.v1
+hint_inputs() {
+    sha256sum "$config" /etc/config/network /etc/config/firewall /proc/net/vlan/config "$sys4" "$sys6"
+}
+publish_hint() (
+    umask 077
+    f=$(mktemp /var/run/ep1-view.XXXXXX) || exit 1
+    trap 'rm -f "$f"' EXIT
+    printf '%s\n%s\n%s\n' "$stamp" "$complete" "$inputs" >"$f" &&
+        mv -f "$f" "$hint" || exit 1
+    trap - EXIT
+)
+# Parsing as data, never shell syntax. Only the VLAN selection can be reused.
+hint_read() {
+    read -r now idle </proc/uptime || return 1
+    now=${now%%.*}
+    {
+        read -r ts && IFS= read -r view && saved=$(cat)
+    } <"$hint" || return 1
+    case "$ts" in ''|*[!0-9]*|0?*) return 1;; esac
+    [ "${#ts}" -le 9 ] && [ "$now" -ge "$ts" ] && [ "$((now-ts))" -lt 4 ] || return 1
+    [ "$saved" = "$initial" ] || return 1
+    case "$view" in 'allow '*) ;; *) return 1;; esac
+    case "${view#allow }" in ''|*[!0-9:\ ]*) return 1;; esac
+    [ "$clean" = 1 ] || return 1
+    printf '%s\n' "$view"
+}
+# Fetch all options from one cursor. The configure and rollback paths
+# retain independent checks. Refuse lists, missing enable and staged edits.
+poll_settings() {
+    record=$(ucode -e '
+        import { cursor } from "uci";
+        let c=cursor(), a=c.get_all("ep1route","ipv4"), pending=c.changes("ep1route");
+        if (type(a)!="object" || a[".type"]!="offload" ||
+            type(pending)!="object" || length(keys(pending))) exit(1);
+        function option(k,def,re) {
+            let v=(k in a) ? a[k] : def;
+            if (type(v)!="string" || !match(v,re) || match(v,/\s/)) exit(1);
+            return v;
+        }
+        let flags=[option("enabled",null,/^[01]$/),option("ipv6","0",/^[01]$/),
+            option("limit","32",/^([1-9]|[12][0-9]|3[0-2])$/),
+            option("targets","all",/^(all|[0-9,]+)$/)];
+        let dirty=false;
+        if (flags[0]=="1" || flags[1]=="1" || getenv("EP1_VIEW")=="yes") {
+            for (let package_name in ["network","firewall"]) {
+                let staged=c.changes(package_name);
+                if (type(staged)!="object" || length(keys(staged))) dirty=true;
+            }
+        }
+        push(flags,dirty ? "0" : "1");
+        if (getenv("EP1_VIEW")=="yes") {
+            push(flags,option("linux4","-",/^[-01]$/),option("linux6","-",/^[-01]$/));
+        }
+        print(join(" ",flags));
+    ') || return 1
+    read -r enabled ipv6 limit targets clean want4 want6 <<END_RECORD
+$record
+END_RECORD
+    case "$enabled$ipv6" in 00|01|10|11) ;;*) return 1;;esac
+    [ -n "$targets" ] || return 1
+}
+renew_checked() {
+    if ! poll_settings; then echo firewall >"$dir/policy";return 1;fi
+    if [ "$enabled$ipv6" = 00 ]; then
+        echo disabled >"$dir/policy"
+        if [ -f "$hint" ]; then rm -f "$hint" || :;fi
+        return
+    fi
+    read -r stamp idle </proc/uptime
+    stamp=${stamp%%.*}
+    inputs=$(hint_inputs) || inputs=
+    # Each requested family is still rechecked immediately before submission.
+    # No need to run ip rule twice for one lease. A missing family is ineligible.
+    if [ "$clean" = 1 ]; then
+        complete=$(poll_eligible) || complete=firewall
+    else
+        complete=firewall
+    fi
+    case "$complete" in
+        'allow '*) selected=$(subset "$complete" "$targets") || selected=firewall;;
+        *) selected=$complete;;
+    esac
+    submit "$selected"
+    case "$selected" in
+        'allow '*) if [ -n "$inputs" ]; then publish_hint || :;fi;;
+        *) rm -f "$hint" || :;;
+    esac
+}
+info() {
+    initial=$(hint_inputs) || exit 1
+    EP1_VIEW=yes poll_settings || exit 1
+    case "$want4$want6" in
+        --) want4=$(cat "$sys4"); want6=$(cat "$sys6"); managed=0;;
+        00|01|10|11) managed=1;;
+        *) exit 1;;
+    esac
+    if [ "$enabled$ipv6" = 00 ] || [ ! -s "$hint" ] || ! all=$(hint_read);then
+        if [ "$clean" = 1 ]; then all=$(poll_eligible) || all=firewall;else all=firewall;fi
+    fi
+    rev=$(revision "$all")
+    [ "$initial" = "$(hint_inputs)" ] || exit 1
+    printf 'config %s %s %s %s\n%s\n' "$enabled" "$limit" "$targets" "$rev" "$all"
+    echo "six $ipv6"
+    echo "linux $want4 $want6 $managed"
+    if pidof gs316ep-watch >/dev/null;then echo running;fi
+    if [ -x /etc/rc.d/S98ep1route ];then echo autostart;fi
+    ip -o -4 addr show |awk '$3=="inet"{print "addr",$2,$4}'
+    cat "$dir/l3"
+}
+# A single UCI commit is the last step. Neither preview nor status writes.
+decode() {
+    case "$1" in
+        off)      printf '0 0\n';;
+        software) printf '1 0\n';;
+        hardware) printf '1 1\n';;
+        *) return 1;;
+    esac
+}
+forwarding() {
+    case "$2" in 0|1) ;; *) return 1;; esac
+    value=$(cat "$1") || return 1
+    if [ "$value" != "$2" ];then
+        echo "$2" >"$1" || return 1
+    fi
+    [ "$(cat "$1")" = "$2" ]
+}
+fwready() {
+    nft -s list chain inet fw4 forward | grep -Eq '^[[:space:]]*type filter hook forward priority filter; policy drop;[[:space:]]*$'
+}
+# Never turn on forwarding during status polling, service reload or renew.
+boot_modes() {
+    settings && read_modes || return 1
+    [ "$managed" = 1 ] || return 0
+    [ "$enabled" -le "$want4" ] && [ "$ipv6" -le "$want6" ] || return 1
+    [ "$want4$want6" = 00 ] || fwready || return 1
+    [ "$enabled$ipv6" = 00 ] || {
+        bootset=$(eligible) || return 1
+        subset "$bootset" "$targets" >/dev/null || return 1
+        [ "$enabled" = 0 ] || rules4 || return 1
+        [ "$ipv6" = 0 ] || rules6 || return 1
+    }
+    initial4=$(cat "$sys4") || return 1
+    initial6=$(cat "$sys6") || return 1
+    if forwarding "$sys4" "$want4" && forwarding "$sys6" "$want6";then return 0;fi
+    forwarding "$sys4" "$initial4" || :
+    forwarding "$sys6" "$initial6" || :
+    return 1
+}
+idle() {
+    grep -q '^state=disabled active=0 ' "$dir/l3" &&
+    grep -q '^v6 auto disabled 0 ' "$dir/l3v6"
+}
+restore() {
+    set +e
+    trap - EXIT HUP INT TERM
+    if [ "$armed" = 1 ];then
+        echo disabled >"$dir/policy"
+        lost=0
+        forwarding "$sys4" "$was4" || lost=1
+        forwarding "$sys6" "$was6" || lost=1
+        if [ "$lost" = 0 ] && settings;then
+            prior=$(policy)
+            submit "$prior" || lost=1
+        else lost=1;fi
+        if [ "$lost" = 1 ];then
+            logger -p daemon.err -t ep1route 'L3 mode rollback needs verification'
+            echo rollback
+        fi
+    fi
+    if [ -n "$temp" ];then rm -f "$temp";fi
+    rm -rf "$tmp"
+    exit "$1"
+}
+configure() {
+    [ "$#" = 5 ] || exit 1
+    four=$(decode "$1") || exit 1
+    six=$(decode "$5") || exit 1
+    new4=$(echo "$four" |cut -d' ' -f1)
+    new6=$(echo "$six" |cut -d' ' -f1)
+    asic4=$(echo "$four" |cut -d' ' -f2)
+    asic6=$(echo "$six" |cut -d' ' -f2)
+    case "$2" in [1-9]|[12][0-9]|3[0-2]) ;;*) exit 1;;esac
+    case "$3" in all) ;; ''|*[!0-9,]*) exit 1;; esac
+    /usr/libexec/gs316ep-mgmt check >/dev/null
+    [ "$(cat /sys/module/ep1route/version)" = 9.7 ]
+    [ -z "$(uci changes)" ] && settings || { echo pending;exit 1; }
+    all=$(eligible)
+    [ "$(revision "$all")" = "$4" ] || { echo stale;exit 1; }
+    was4=$(cat "$sys4"); was6=$(cat "$sys6")
+    case "$was4$was6" in 00|01|10|11) ;;*) exit 1;;esac
+    if [ "$new4" -gt "$was4" ] || [ "$new6" -gt "$was6" ];then
+        fwready || { echo firewall;exit 1; }
+    fi
+    # Retiring an old VLAN must never prevent disabling the ASIC.
+    if [ "$asic4$asic6" != 00 ];then
+        pidof gs316ep-watch >/dev/null || { echo monitor;exit 1; }
+        [ "$asic4" = 0 ] || rules4 || { echo rules;exit 1; }
+        [ "$asic6" = 0 ] || rules6 || { echo rules;exit 1; }
+        subset "$all" "$3" >/dev/null || { echo selection;exit 1; }
+    elif [ "$3" != all ] && [ "$3" != "$targets" ];then
+        subset "$all" "$3" >/dev/null || { echo selection;exit 1; }
+    fi
+    umask 077
+    tmp=$(mktemp -d /tmp/l3cfg.XXXXXX)
+    temp=;armed=0
+    trap 'restore $?' EXIT
+    trap 'exit 1' HUP INT TERM
+    cp -p "$config" "$tmp/previous"
+    cp -p "$config" "$tmp/ep1route"
+    mkdir "$tmp/changes"
+    edit() { uci -q -c "$tmp" -t "$tmp/changes" "$@"; }
+    edit set "ep1route.ipv4.enabled=$asic4"
+    edit set "ep1route.ipv4.ipv6=$asic6"
+    edit set "ep1route.ipv4.linux4=$new4"
+    edit set "ep1route.ipv4.linux6=$new6"
+    edit set "ep1route.ipv4.limit=$2"
+    edit set "ep1route.ipv4.targets=$3"
+    edit commit ep1route
+    [ "$(edit get ep1route.ipv4.enabled) $(edit get ep1route.ipv4.ipv6) $(edit get ep1route.ipv4.linux4) $(edit get ep1route.ipv4.linux6) $(edit get ep1route.ipv4.limit) $(edit get ep1route.ipv4.targets)" = "$asic4 $asic6 $new4 $new6 $2 $3" ]
+    [ -z "$(uci changes)" ] && [ "$(revision "$(eligible)")" = "$4" ] &&
+        cmp -s "$tmp/previous" "$config" || { echo stale;exit 1; }
+    # The writer lock keeps renewals out. Confirm full withdrawal before
+    # changing the kernel, then verify the requested protocol combination.
+    armed=1
+    echo disabled >"$dir/policy"
+    idle
+    forwarding "$sys4" "$new4"
+    forwarding "$sys6" "$new6"
+    enabled=$asic4; ipv6=$asic6; limit=$2; targets=$3
+    if [ "$enabled$ipv6" != 00 ]; then
+        [ "$(eligible)" = "$all" ]
+        [ "$enabled" = 0 ] || v4ok
+        [ "$ipv6" = 0 ] || v6ok
+        selected=$(subset "$all" "$targets")
+        submit "$selected"
+        parent=$(echo "$selected" |cut -d' ' -f2)
+        grep -Eq "^bound $parent $limit [01]$" "$dir/l3"
+        [ "$(awk '/^vlan / {print $2}' "$dir/l3")" = "$(echo "$selected" |awk '{for(i=3;i<=NF;i++){split($i,v,":");print v[1]}}')" ]
+        if [ "$enabled" = 1 ];then ! grep -q '^state=disabled ' "$dir/l3" || exit 1;fi
+        if grep -Eq '^state=(restore|io|expired|policy|network|firewall|startup) ' "$dir/l3";then exit 1;fi
+        if [ "$enabled" = 0 ];then grep -q '^state=disabled active=0 ' "$dir/l3";fi
+        if [ "$ipv6" = 1 ];then
+            grep -Eq '^v6 auto (active|learning|neighbor|port|fdb|link) ' "$dir/l3v6"
+        else grep -q '^v6 auto disabled 0 ' "$dir/l3v6";fi
+    else idle;fi
+    [ "$(cat "$sys4")$(cat "$sys6")" = "$new4$new6" ]
+    [ -z "$(uci changes)" ] && [ "$(revision "$(eligible)" "$was4$was6")" = "$4" ] &&
+        cmp -s "$tmp/previous" "$config" || { echo stale;exit 1; }
+    if ! cmp -s "$config" "$tmp/ep1route";then
+        temp=$(mktemp /etc/config/.l3.XXXXXX)
+        cp -p "$tmp/ep1route" "$temp"
+        cmp -s "$tmp/ep1route" "$temp"
+        mv -f "$temp" "$config"
+    fi
+    armed=0
+    echo verified
+}
+case "$1" in
+    boot-modes) boot_modes; exit 0 ;;
+    info) info; exit 0 ;;
+    configure) shift; configure "$@"; exit 0 ;;
+    binding) policy; exit 0 ;;
+    check)
+        state=$(policy)
+        printf '%s\n' "$state" | awk '$1=="allow" {printf "allow";for(i=3;i<=NF;i++){split($i,a,":");printf " %s",a[1]};print "";next} {print}'
+        exit 0 ;;
+    suspend) echo startup >"$dir/policy"; exit 0 ;;
+    disable|enable)
+        [ -e "$dir/policy" ] || exit 1
+        [ -z "$(uci changes ep1route)" ] || exit 1
+        desired=0
+        if [ "$1" = enable ]; then desired=1; fi
+        if [ "$desired" = 0 ] && [ "$(uci -q get ep1route.ipv4.ipv6 || echo 0)" != 0 ];then
+            uci set ep1route.ipv4.ipv6=0
+            uci commit ep1route
+        fi
+        if [ "$(uci -q get ep1route.ipv4.enabled)" != "$desired" ]; then
+            uci set "ep1route.ipv4.enabled=$desired"
+            uci commit ep1route
+        fi
+        [ "$(uci -q get ep1route.ipv4.enabled)" = "$desired" ] || exit 1
+        ;;
+    renew) renew_checked; exit 0 ;;
+    *) exit 2 ;;
+esac
+if ! settings; then echo firewall >"$dir/policy";exit 1;fi
+state=$(policy)
+submit "$state"
+if [ "$1" = disable ]; then
+    grep -q '^state=disabled active=0 ' "$dir/status"
+fi
+if [ "$1" != renew ]; then echo verified; fi

@@ -1,0 +1,34 @@
+#!/bin/sh /etc/rc.common
+# One boot hook. Manual service restarts do not initiate writes.
+START=22
+start() { return 0; }
+boot() {
+    (
+        umask 077
+        cd / || exit 1
+        mkdir /tmp/ep1-budget || exit 1
+        for p in etc/init.d/ep1budget usr/sbin/gs316ep-pse usr/lib/gs316ep/oem-supply;do
+            cmp -s "/$p" "/rom/$p" || exit 1
+        done
+        exec 8>/var/lock/ep1-poe.lock
+        flock -n 8 || exit 1
+        test ! -e /var/run/ep1-poe || exit 1
+        n=0
+        while :;do
+            if /usr/sbin/gs316ep-pse budget-boot >/tmp/ep1-budget/tmp 2>&1;then
+                mv /tmp/ep1-budget/tmp /tmp/ep1-budget/status || exit 1
+                logger -t gs316ep-budget "$(tr '\n' ' ' </tmp/ep1-budget/status)"
+                exit 0
+            else
+                rc=$?
+            fi
+            # Only retry a busy/not-ready UART before any write attempt.
+            test ! -e /tmp/ep1-budget/ports-attempt && test ! -e /tmp/ep1-budget/attempt || exit "$rc"
+            case "$rc" in 3|4|21|22) ;; *) exit "$rc";; esac
+            n=$((n+1))
+            test "$n" -lt 3 || exit "$rc"
+            sleep 1
+        done
+    ) || logger -p daemon.err -t gs316ep-budget "budget not verified rc=$?; check board, approved supply and PSE"
+    return 0
+}

@@ -1,0 +1,32 @@
+Modified for GS316EP/EPP, 2026-12-15. Modify LAG, next-hop and STP handling for the RTL838x switch.
+GPL-2.0-only
+
+--- a/openwrt/target/linux/realtek/files-6.18/drivers/net/dsa/rtl83xx/lag.c
++++ b/openwrt/target/linux/realtek/files-6.18/drivers/net/dsa/rtl83xx/lag.c
+@@ -638,6 +638,26 @@
+ {
+ 	int reg = priv->r->trk_mbr_ctr(group);
+ 
++	/* Join/leave operates on the configured set. The hardware egress
++	 * set on RTL838x follows DSA transmit eligibility on each change.
++	 */
++	if (priv->family_id == RTL8380_FAMILY_ID) {
++		u32 active = 0;
++		int port, err;
++
++		for (port = 0; port < priv->r->cpu_port; port++) {
++			const struct dsa_port *dp = priv->ports[port].dp;
++
++			if ((members & BIT_ULL(port)) && dp && dp->lag_tx_enabled)
++				active |= BIT(port);
++		}
++		err = regmap_write(priv->map, reg, active);
++		if (err)
++			return err;
++		priv->lags_port_members[group] = members;
++		return 0;
++	}
++
+ 	priv->lags_port_members[group] = members;
+ 
+ 	if (priv->r->cpu_port >= 32) {

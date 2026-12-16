@@ -1,0 +1,15 @@
+Modified for GS316EP/EPP, 2026-12-15. Modify LAG, next-hop and STP handling for the RTL838x switch.
+GPL-2.0-only
+
+--- a/openwrt/target/linux/realtek/files-6.18/drivers/net/dsa/rtl83xx/stp.c
++++ b/openwrt/target/linux/realtek/files-6.18/drivers/net/dsa/rtl83xx/stp.c
+@@ -420,6 +420,9 @@
+ 	struct dsa_port *dp = dsa_to_port(ds, port);
+ 
+ 	mutex_lock(&priv->reg_mutex);
++	/* Revoke any affected L3 lookup before closing a CIST port. */
++	if (state != BR_STATE_FORWARDING && priv->ep1_before_block)
++		priv->ep1_before_block(port);
+ 	otto_stp_port_slot_state_set(priv, port, state, 0);
+ 
+ 	/* for unbridged ports, also force the same state to the MSTIs */

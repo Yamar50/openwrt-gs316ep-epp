@@ -1,0 +1,160 @@
+// GS316EP/EPP dual-stack modes, ep1route 9.7
+'use strict';
+import { readfile, popen } from 'fs';
+
+function val(path) {
+    return trim(readfile(path) || '');
+}
+function run(cmd) {
+    let f=popen('/bin/busybox timeout 18 /usr/sbin/gs316ep-route '+cmd,'r');
+    if (!f) return {};
+    let text=trim(f.read('all') || '');
+    return {ok:f.close()==0,text:text};
+}
+function parse(text,vlans) {
+    let d={valid:false, devices:[], running:false, autostart:false, rules:[], vlans:[],
+           forwarding4:val('/proc/sys/net/ipv4/ip_forward')=='1',
+           forwarding6:val('/proc/sys/net/ipv6/conf/all/forwarding')=='1'};
+    let lines=split(text,'\n'), meta=match(lines[0] || '',/^config ([01]) ([0-9]+) (all|[0-9,]+) ([a-f0-9]{64})$/);
+    if (!meta || +meta[2]<1 || +meta[2]>32) return d;
+    d.config={enabled:meta[1]=='1',limit:+meta[2],targets:meta[3],revision:meta[4]};
+    let choice=split(lines[1] || '',' '), addr={}, hw=[], bound=null, base=null, fields=null;
+    d.policy=choice[0];
+    for (let line in lines) {
+        if (line=="six 1" || line=="six 0") d.config.six=line=="six 1";
+        let saved=match(line,/^linux ([01]) ([01]) ([01])$/);
+        if (saved) {
+            d.config.linux4=saved[1]=='1';
+            d.config.linux6=saved[2]=='1';
+            d.config.managed=saved[3]=='1';
+        }
+        if (line=='running') d.running=true;
+        if (line=='autostart') d.autostart=true;
+        let a=match(line,/^addr ([a-zA-Z0-9_.-]+) ([0-9.]+\/[0-9]+)$/);
+        if (a) {
+            if (!addr[a[1]]) addr[a[1]]=[];
+            push(addr[a[1]],a[2]);
+        }
+        if (index(line,'state=')==0) fields=match(line,/^state=([a-z]+) active=(\d+) learned=(\d+) hops=(\d+) capacity=(\d+) updates=(\d+) withdrawn=(\d+) failures=(\d+) error=(-?\d+) overflow=(\d+) cpu=(\d+)$/);
+        let v=match(line,/^vlan (\d+)$/);
+        if (v) push(d.vlans,+v[1]);
+        let r=match(line,/^rule (\d+) (\d+) ([0-9.]+) ([0-9.]+) (1|6|17) ([0-9.]+) (\d+) (\d+)$/);
+        if (r) push(d.rules,{input:+r[1],output:+r[2],src:r[3],dst:r[4],proto:+r[5],via:r[6],ingress:+r[7],egress:+r[8]});
+        let h=match(line,/^entry (\d+) ([a-fA-F0-9:]{17})$/);
+        if (h) push(hw,{pie:+h[1],mac:h[2]});
+        if (index(line,'bound ')==0) bound=match(line,/^bound (\d+) (\d+) ([01])$/);
+    }
+    if (type(d.config.linux4)!='bool' || type(d.config.linux6)!='bool' || type(d.config.six)!='bool') return d;
+    if (!fields || !bound) return d;
+    d.state=fields[1];
+    let keys=['active','learned','hops','capacity','updates','withdrawn','failures','error','overflow','cpu'];
+    for (let i=0;i<length(keys);i++) d[keys[i]]=+fields[i+2];
+    d.applied_limit=+bound[2];
+    if (length(d.rules)!=d.active || d.active>d.capacity || d.capacity!=32 || d.active>d.applied_limit) return d;
+    d.verified=bound[3]=='1' && d.active>0 && length(hw)==d.active;
+    if (d.verified) for (let i=0;i<d.active;i++) {
+        if (hw[i].pie<96 || hw[i].pie>127 || (i>0 && hw[i-1].pie<=hw[i].pie)) return d;
+        d.rules[i].pie=hw[i].pie;
+        d.rules[i].mac=hw[i].mac;
+    }
+    if (d.policy=='allow') {
+        if (length(choice)<4 || length(choice)>66) return d;
+        for (let i=2;i<length(choice);i++) {
+            let id=match(choice[i],/^([0-9]+):([0-9]+)$/), found=null;
+            if (!id) return d;
+            for (let row in split(vlans,'\n')) {
+                let c=match(row,/^\s*([a-zA-Z0-9_.-]+)\s*\|\s*(\d+)\s*\|\s*([a-zA-Z0-9_.-]+)\s*$/);
+                if (!c || c[2]!=id[1]) continue;
+                let path='/sys/class/net/'+c[1]+'/';
+                if (val(path+'ifindex')!=id[2] || val(path+'iflink')!=choice[1]) continue;
+                if (found || (base && base!=c[3])) return d;
+                base=c[3];
+                found={name:c[1],vid:+c[2],bridge:base,up:val(path+'carrier')=='1',addresses:addr[c[1]] || []};
+            }
+            if (!found) return d;
+            push(d.devices,found);
+        }
+        if (d.applied_limit>0 && bound[1]!=choice[1]) return d;
+    }
+    d.valid=true;
+    return d;
+}
+function parse6(raw) {
+    let invalid={mode:'unknown',state:'error',verified:false,rules:[]};
+    let lines=split(trim(raw),'\n'), h=match(lines[0]||'',/^v6 (trial|auto) (ready|active|restored|error|disabled|learning|policy|network|busy|link|expired|firewall|startup|fdb|neighbor|port|io|restore) (\d+) (\d+) (\d+)$/);
+    if (!h || +h[3]>32 || length(lines)!=1+(+h[3]) || (h[2]=='active')!=(+h[3]>0)) return invalid;
+    let rules=[], seen={};
+    for (let i=1; i<length(lines); i++) {
+        let parts=split(lines[i],' tag ');
+        if (length(parts)>2) return invalid;
+        let m=match(parts[0],/^r (\d+) (\d+) (\d+) (\d+) ([0-9a-fA-F:]+) (6|17|58) (\d+) (\d+) ([a-f0-9:]{17}) (\d+)$/);
+        if (!m || +m[1]<1 || +m[1]>4094 || +m[2]<1 || +m[2]>4094 || +m[1]==+m[2] ||
+            +m[3]<1 || +m[3]>15 || +m[4]<1 || +m[4]>15 || +m[3]==+m[4] ||
+            index(m[5],':')<0 || length(m[5])>39 || +m[7]>65535 || +m[8]>65535 ||
+            +m[10]>=1536 || seen[+m[10]]) return invalid;
+        let tagged=length(parts)==2, src=null, peer=null, row=+m[10];
+        if (tagged) {
+            let pair=match(parts[1],/^([0-9a-fA-F:]+) (\d+)$/);
+            if (!pair || h[1]!='auto' || row<160 || row>222 || row%2 ||
+                +pair[2]!=row+1 || seen[row+1] || length(pair[1])>39 ||
+                index(pair[1],':')<0 || pair[1]==m[5] ||
+                (+m[6]==58 ? (+m[7] || +m[8]) : (!+m[7] || !+m[8]))) return invalid;
+            peer=row+1;
+            seen[peer]=true;
+            src=pair[1];
+        } else if (h[1]=='auto' && (row<224 || row>255)) return invalid;
+        seen[row]=true;
+        push(rules,{input:+m[1],output:+m[2],ingress:+m[3],egress:+m[4],dst:m[5],proto:+m[6],sport:+m[7],dport:+m[8],mac:m[9],pie:row,tagged:tagged,src:src,peer:peer});
+    }
+    return {mode:h[1],state:h[2],verified:h[2]=='active',rules:rules,updates:+h[4],withdrawn:+h[5]};
+}
+function status6() {
+    let raw=readfile('/sys/kernel/debug/gs6trial/routes') ?? readfile('/sys/kernel/debug/ep1route/l3v6');
+    let v=raw==null?{mode:'none',state:'absent',verified:false,rules:[]}:parse6(raw);
+    v.forwarding=val('/proc/sys/net/ipv6/conf/all/forwarding')=='1';
+    let ct=match(val('/proc/net/snmp6'),/Ip6OutForwDatagrams\s+(\d+)/);
+    v.cpu=ct?ct[1]:null;
+    v.routes=[];
+    let f=popen('/bin/busybox timeout 2 /sbin/ip -6 route show 2>/dev/null','r');
+    if (f) {
+        let text=f.read(32768) || '';
+        v.available=f.close()==0;
+        if (v.available) for (let line in split(text,'\n')) {
+            let a=match(line,/^(default|[0-9a-fA-F:]+(\/[0-9]+)?) +(via +([0-9a-fA-F:]+) +)?dev +([a-zA-Z0-9_.-]+)( |$)/);
+            if (!a || match(a[1],/^(fe[89ab]|ff)/i)) continue;
+            if (length(v.routes)>=128) { v.truncated=true;break; }
+            let m=match(line,/metric +(\d+)/);
+            push(v.routes,{prefix:a[1],via:a[4]||'',device:a[5],metric:m?+m[1]:null});
+        }
+    }
+    return v;
+}
+
+function status() {
+    let result=run('info');
+    let d=result.ok?parse(result.text,val('/proc/net/vlan/config')):{valid:false};
+    try { d.ipv6=status6(); } catch(e) { d.ipv6=null; }
+    return d;
+}
+function configure(req) {
+    let a=req.args;
+    let modes=['off','software','hardware'];
+    if (type(a.mode4)!='string' || type(a.mode6)!='string' || index(modes,a.mode4)<0 || index(modes,a.mode6)<0 || type(a.limit)!='int' || a.limit<1 || a.limit>32 ||
+        type(a.targets)!='string' || length(a.targets)>319 || !match(a.targets,/^(all|[0-9]+(,[0-9]+)+)$/) ||
+        type(a.revision)!='string' || length(a.revision)!=64 || !match(a.revision,/^[a-f0-9]{64}$/))
+        return {ok:false,error:'invalid'};
+    if (a.targets!='all') {
+        let prev=0;
+        for (let s in split(a.targets,',')) {
+            if (length(s)>4 || substr(s,0,1)=='0' || +s<=prev || +s>4094) return {ok:false,error:'invalid'};
+            prev=+s;
+        }
+    }
+    let r=run(sprintf('configure %s %d %s %s %s',a.mode4,a.limit,a.targets,a.revision,a.mode6));
+    if (!r.ok || r.text!='verified') return {ok:false,error:index(['stale','pending','selection','firewall','monitor','rules','rollback'],r.text)>=0?r.text:'apply'};
+    return {ok:true};
+}
+return { 'gs316ep.l3': {
+    status:{call:status},
+    configure:{args:{mode4:'',mode6:'',limit:0,targets:'',revision:''},call:configure}
+} };

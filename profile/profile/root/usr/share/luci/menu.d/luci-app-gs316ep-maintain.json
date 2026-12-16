@@ -1,0 +1,8 @@
+{
+  "admin/system/gs316ep-maintain": {
+    "title": "ファームウェア更新・純正復旧",
+    "order": 71,
+    "action": {"type": "view", "path": "system/gs316ep-maintain"},
+    "depends": {"acl": ["luci-app-gs316ep-maintain"]}
+  }
+}

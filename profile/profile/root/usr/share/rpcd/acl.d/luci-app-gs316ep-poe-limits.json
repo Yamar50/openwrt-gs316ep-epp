@@ -1,0 +1,7 @@
+{
+  "luci-app-gs316ep-poe-limits": {
+    "description": "GS316EP/EPP per-port PoE priority and maximum power",
+    "read":  { "ubus": { "gs316ep.limits": [ "status" ] } },
+    "write": { "ubus": { "gs316ep.limits": [ "configure" ] } }
+  }
+}

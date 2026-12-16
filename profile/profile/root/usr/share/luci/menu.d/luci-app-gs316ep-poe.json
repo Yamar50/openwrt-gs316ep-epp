@@ -1,0 +1,15 @@
+{
+  "admin/network/gs316ep-poe": {
+    "title": "PoE管理",
+    "order": 49,
+    "action": {
+      "type": "view",
+      "path": "network/gs316ep-poe"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-gs316ep-poe"
+      ]
+    }
+  }
+}

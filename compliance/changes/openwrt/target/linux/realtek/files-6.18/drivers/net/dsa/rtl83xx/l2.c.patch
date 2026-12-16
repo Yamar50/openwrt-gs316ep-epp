@@ -1,0 +1,24 @@
+Modified for GS316EP/EPP, 2026-12-15. Modify LAG, next-hop and STP handling for the RTL838x switch.
+GPL-2.0-only
+
+--- a/openwrt/target/linux/realtek/files-6.18/drivers/net/dsa/rtl83xx/l2.c
++++ b/openwrt/target/linux/realtek/files-6.18/drivers/net/dsa/rtl83xx/l2.c
+@@ -317,15 +317,17 @@
+ 		if (!(e->mac[0] & 1)) {
+ 			r[0] |= e->is_static ? BIT(19) : 0;
+ 			r[0] |= (e->port & 0x3f) << 12;
+-			r[0] |= e->vid;
+ 			r[1] |= e->block_da ? BIT(30) : 0;
+ 			r[1] |= e->block_sa ? BIT(31) : 0;
+ 			r[1] |= e->suspended ? BIT(29) : 0;
+ 			r[2] |= e->rvid & 0xfff;
+ 			if (e->next_hop) {
++				/* ROUTE_IDX and VLAN_TARGET replace VID in a next hop. */
+ 				r[1] |= BIT(28);
+ 				r[0] |= e->nh_vlan_target ? BIT(9) : 0;
+ 				r[0] |= e->nh_route_id & 0x1ff;
++			} else {
++				r[0] |= e->vid & 0xfff;
+ 			}
+ 			r[0] |= (e->age & 0x3) << 17;
+ 		} else { /* L2 Multicast */

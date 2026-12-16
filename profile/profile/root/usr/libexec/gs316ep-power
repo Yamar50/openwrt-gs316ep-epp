@@ -1,0 +1,112 @@
+#!/bin/sh
+# OW12 EP1 only. The existing PSE utility is the sole UART client.
+set -u
+umask 077
+p=${1:-}
+op=${2:-}
+expected=${3:-}
+deny() { echo "$1"; exit 1; }
+case "$p" in [1-9]|1[0-5]) ;;*) deny invalid;;esac
+case "$op" in enable|disable|reset) ;;*) deny invalid;;esac
+case "$expected" in [0-6]) ;;*) deny invalid;;esac
+[ "$#" = 3 ] && [ "$(cat /etc/gs316ep-build)" = GS316-DHCP ] &&
+    [ "$(cat /tmp/sysinfo/board_name)" = netgear,gs316ep ] &&
+    /usr/libexec/gs316ep-mgmt check >/dev/null || deny management
+exec 8>/var/lock/ep1-poe.lock
+flock -n 8 || deny busy
+job=/var/run/ep1-poe
+limit=$(awk -F'[ =]' 'NR==1 && $1=="model" && $3=="target_mW" && $4~/^[0-9]+$/ &&
+    (($2=="GS316EP" && $4==180000) || ($2=="GS316EPP" && $4>=220000 && $4<=231000 && $4%100==0)) {print $4}' /tmp/ep1-budget/status 2>/dev/null) || deny unavailable
+[ -n "$limit" ] || deny unavailable
+pse() { /bin/busybox timeout 5 /usr/sbin/gs316ep-pse "$@" 8>&- 2>/dev/null; }
+readback() {
+    data=$(pse all) || return 1
+    printf '%s\n' "$data" | grep -q "^budget index=0 limit_mW=$limit " || return 1
+    values=$(printf '%s\n' "$data" | awk -v id="$((p-1))" '
+      $1=="index="id && $2~/^config=[01]$/ && $3~/^state=[0-6]$/ {
+        ++seen; print substr($2,8),substr($3,7)
+      }
+      END{exit seen!=1}') || return 1
+    enabled=${values% *}
+    state=${values#* }
+}
+record() {
+    read -r now rest </proc/uptime
+    printf '%s %s %s %s\n' "$p" "$op" "$1" "${now%.*}" >"$job.$$" &&
+        mv -f "$job.$$" "$job" || return 1
+    logger -t gs316ep-poe "port=$p action=$op result=$1" 8>&- || :
+}
+# Never blindly repeat a write. Resolve an ambiguous ACK by reading the MCU.
+# Retry only a verified, still-disabled port with a pre-write refusal.
+restore() {
+    tries=0
+    while [ "$tries" -lt 8 ];do
+        tries=$((tries+1))
+        if readback; then
+            if [ "$enabled" = 1 ]; then return 0; fi
+            if [ "$state" = 0 ]; then
+                rc=0
+                pse admin "$p" enable >/dev/null || rc=$?
+                case "$rc" in
+                    0) return 0;;
+                    4|8|9|10|11|12) ;;
+                    *) sleep 1; readback && [ "$enabled" = 1 ];return $?;;
+                esac
+            fi
+        fi
+        sleep 1
+    done
+    return 1
+}
+# The command can return 14 even when the controller did switch off.
+# Require a fresh disabled configuration AND inactive state before timing
+# the hold interval. Repeat only reads, never the OFF command.
+disable_checked() {
+    rc=0
+    pse admin "$p" disable >/dev/null || rc=$?
+    logger -t gs316ep-poe "port=$p action=$op disable_rc=$rc" 8>&- || :
+    case "$rc" in 0|7|13|14|124|137|143) ;; *) return 1;; esac
+    for n in 1 2 3; do
+        if readback && [ "$enabled:$state" = 0:0 ]; then
+            return 0
+        fi
+        [ "$n" = 3 ] || sleep 1
+    done
+    return 1
+}
+cycle() {
+    # Retain fd 8 and responsibility for restoring PoE even if LuCI disconnects.
+    trap '' HUP INT TERM
+    record stopping || exit 1
+    if ! disable_checked;then
+        if restore; then record interrupted; else record failed; fi
+        exit 1
+    fi
+    record off
+    sleep 5
+    record restoring
+    if restore;then record restored;else record failed;fi
+}
+readback || deny unavailable
+[ "$state" = "$expected" ] || deny stale
+if [ "$op" = reset ];then
+    [ "$enabled:$state" = 1:2 ] && [ "$expected" = 2 ] || deny stale
+    record queued || deny unavailable
+    cycle </dev/null >/dev/null 2>&1 &
+    echo started
+    exit 0
+fi
+persist() {
+    pse remember "$p" "$op" || { record unsaved; deny unsaved; }
+    record "$1"
+    echo "$1"
+    exit 0
+}
+case "$op:$enabled" in enable:1|disable:0) persist unchanged;; esac
+if [ "$op" = disable ]; then
+    disable_checked && persist verified
+elif pse admin "$p" enable >/dev/null || { readback && [ "$enabled" = 1 ]; };then
+    persist verified
+fi
+record uncertain
+deny uncertain

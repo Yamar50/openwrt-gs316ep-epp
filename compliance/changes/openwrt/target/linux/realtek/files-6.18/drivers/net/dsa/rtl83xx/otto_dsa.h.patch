@@ -1,0 +1,14 @@
+Modified for GS316EP/EPP, 2026-12-15. Modify LAG, next-hop and STP handling for the RTL838x switch.
+GPL-2.0-only
+
+--- a/openwrt/target/linux/realtek/files-6.18/drivers/net/dsa/rtl83xx/otto_dsa.h
++++ b/openwrt/target/linux/realtek/files-6.18/drivers/net/dsa/rtl83xx/otto_dsa.h
+@@ -573,6 +573,8 @@
+ 	struct regmap *map;
+ 	struct mutex reg_mutex;		/* Mutex for individual register manipulations */
+ 	struct mutex pie_mutex;		/* Mutex for Packet Inspection Engine */
++	/* GS316EP EP1: installed and removed only under reg_mutex. */
++	void (*ep1_before_block)(int port);
+ 	u32 pie_failed_blocks;		/* RTL930x blocks disabled after failed rollback */
+ 	int link_state_irq;
+ 	bool link_state_irq_requested;

@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: MIT
+'use strict';
+import { readfile, popen } from 'fs';
+function run(command) {
+    let p = popen('/usr/libexec/gs316-maintain ' + command, 'r');
+    if (!p) return {ok:false, result:'busy'};
+    let text=trim(p.read('all') || ''), ok=p.close()==0;
+    if (!ok) return {ok:false, result:text};
+    let m=match(text, /^checked ([a-f0-9-]{36}) (GS316EPP?) ([0-9.]{7}) ([0-9.]{7}) ([a-f0-9]{64})$/);
+    if (m) return {ok:true, result:'checked', token:m[1], model:m[2], source:m[3], target:m[4], sha:m[5]};
+    return {ok:text=='queued' || text=='cancelled', result:text};
+}
+function valid(mode) { return mode=='stock' || mode=='upgrade'; }
+function token(t) { return type(t)=='string' && length(t)==36 && match(t,/^[a-f0-9-]{36}$/); }
+function bad() { return {ok:false, result:'invalid'}; }
+return {
+    'gs316ep.maintenance': {
+        version:{call:function() { return {version:trim(readfile('/usr/lib/gs316ep/release') || '')}; }},
+        inspect:{args:{mode:'',sha:''},call:function(r) {
+            let a=r.args;
+            if (!valid(a.mode) || type(a.sha)!='string' || length(a.sha)!=64 || !match(a.sha,/^[0-9a-f]{64}$/)) return bad();
+            return run('inspect '+a.mode+' '+a.sha);
+        }},
+        cancel:{args:{token:''},call:function(r) {
+            return token(r.args.token) ? run('cancel '+r.args.token) : bad();
+        }},
+        commit:{args:{token:'',mode:'',confirm:false},call:function(r) {
+            let a=r.args;
+            if (!valid(a.mode) || !token(a.token) || type(a.confirm)!='bool' || !a.confirm) return bad();
+            return run('confirm '+a.token+' '+a.mode);
+        }}
+    }
+};

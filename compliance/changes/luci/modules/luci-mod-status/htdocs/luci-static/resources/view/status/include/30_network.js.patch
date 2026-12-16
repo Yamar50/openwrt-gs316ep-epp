@@ -1,0 +1,34 @@
+Modified for GS316EP/EPP, 2026-12-15. Reuse overview widgets and avoid redundant network requests.
+Apache-2.0
+
+--- a/luci/modules/luci-mod-status/htdocs/luci-static/resources/view/status/include/30_network.js
++++ b/luci/modules/luci-mod-status/htdocs/luci-static/resources/view/status/include/30_network.js
+@@ -1,5 +1,8 @@
++// Modified 2026-12-15 for GS316EP/EPP. Reuse the overview DOM and defer badge icons.
++// SPDX-License-Identifier: Apache-2.0
+ 'use strict';
+ 'require baseclass';
++'require tools.gs316ep_overview as overview';
+ 'require fs';
+ 'require network';
+ 'require rpc';
+@@ -66,7 +69,7 @@
+ 				_('Connected'), (uptime > 0) ? '%t'.format(uptime) : null,
+ 				...addDhcpv6Stats(),
+ 			]),
+-			E('div', {}, renderBadge(
++			E('div', {}, overview.badge(renderBadge,
+ 				L.resource('icons/%s.svg').format(dev ? dev.getType() : 'ethernet_disabled'), null,
+ 				_('Device'), dev ? dev.getI18n() : '-',
+ 				_('MAC address'), dev ? dev.getMAC() : '')
+@@ -113,9 +116,6 @@
+ 		for (const wan6_net of wan6_nets)
+ 			netstatus.appendChild(renderbox(wan6_net, true, dhcpv6_stats?.result));
+ 
+-		return E([
+-			netstatus,
+-			ctstatus
+-		]);
++		return overview.update(netstatus, ctstatus);
+ 	}
+ });

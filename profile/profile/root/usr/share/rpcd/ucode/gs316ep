@@ -1,0 +1,236 @@
+// SPDX-License-Identifier: MIT
+'use strict';
+import { readfile, glob, popen, access } from 'fs';
+function validManagement() {
+    let f = popen('/bin/busybox timeout 5 /usr/libexec/gs316ep-mgmt check', 'r');
+    if (!f) return false;
+    let dev = trim(f.read('all') || '');
+    return f.close() == 0 && length(dev) > 0 && trim(readfile('/sys/class/net/' + dev + '/carrier') || '') == '1';
+}
+function val(p) {
+    let s = readfile(p);
+    return s == null ? null : trim(s);
+}
+// Bounded PSE read on authenticated demand only. No RPC arguments reach the shell.
+function readPse() {
+    let driver = '/sys/bus/platform/drivers/of_serial/18002100.uart';
+    if (!access('/usr/sbin/gs316ep-pse') || !access(driver))
+        return null;
+    let stream = popen('/bin/busybox timeout 4 /usr/sbin/gs316ep-pse all 2>/dev/null', 'r');
+    if (!stream) return null;
+    let text = stream.read('all');
+    if (stream.close() != 0 || !text) return null;
+    let result = { ports: [], budget: null, total: 0 };
+    for (let line in split(text, '\n')) {
+        let b = match(line, /^budget index=0 limit_mW=(\d+) used_raw=\d+$/);
+        if (b) result.budget = +b[1];
+        let m = match(line, /^index=(\d+) config=(\d+) state=(\d+) detail=(\d+) class_raw=(\d+) mA=(\d+) mW=(\d+)$/);
+        if (!m) continue;
+        if (+m[1] != length(result.ports) || +m[2] > 1 || +m[3] > 6) return null;
+        push(result.ports, { channel: +m[1], enabled: +m[2] == 1, state: +m[3],
+            current: +m[6], power: +m[7] });
+        result.total += +m[7];
+    }
+    if (length(result.ports) != 15 || result.budget == null) return null;
+    return result;
+}
+
+// Read the driver's verified state. An absent driver is distinct from zero rules.
+function routing() {
+    let r = { enabled: false, state: 'unavailable', rules: [], vlans: [] };
+    let cfg = popen('/sbin/uci -q get ep1route.ipv4.enabled','r');
+    if (cfg) {
+        r.enabled = trim(cfg.read('all') || '') == '1';
+        cfg.close();
+    }
+    let text = val('/sys/kernel/debug/ep1route/status');
+    if (!text) return r;
+    let lines = split(text,'\n');
+    let fields = match(lines[0], /^state=([a-z]+) active=(\d+) learned=(\d+) hops=(\d+) capacity=(\d+) updates=(\d+) withdrawn=(\d+) failures=(\d+) error=(-?\d+) overflow=(\d+) cpu=(\d+)$/);
+    if (!fields) return r;
+    let keys = ['active','learned','hops','capacity','updates','withdrawn','failures','error','overflow','cpu'];
+    for (let i=0; i<length(keys); i++) r[keys[i]] = +fields[i+2];
+    for (let line in lines) {
+        let v = match(line,/^vlan ([0-9]+)$/);
+        if (v && +v[1]>=1 && +v[1]<=4094)
+            push(r.vlans,+v[1]);
+        let m = match(line,/^rule ([0-9]+) ([0-9]+) ([0-9.]+) ([0-9.]+) (1|6|17) ([0-9.]+) ([0-9]+) ([0-9]+)$/);
+        if (m && +m[1]!=+m[2] && +m[1]>=1 && +m[1]<=4094 && +m[2]>=1 && +m[2]<=4094 &&
+            +m[7]>=1 && +m[7]<=15 && +m[8]>=1 && +m[8]<=15)
+            push(r.rules,{input:+m[1],output:+m[2],src:m[3],dst:m[4],proto:+m[5],via:m[6],ingress:+m[7],egress:+m[8]});
+    }
+    if (length(r.rules) == r.active && r.active <= 32) r.state = fields[1];
+    return r;
+}
+function setRouting(request) {
+    let wanted = request.args.enable;
+    if (type(wanted) != 'bool' || !validManagement())
+        return {ok:false};
+    let op = wanted ? 'enable' : 'disable';
+    let f = popen('/bin/busybox timeout 8 /usr/sbin/gs316ep-route ' + op,'r');
+    if (!f) return {ok:false};
+    let reply = trim(f.read('all') || '');
+    let rc = f.close();
+    let r = routing();
+    return {ok:rc==0 && reply=='verified' && r.enabled==wanted &&
+               r.state!='unavailable' && r.state!='restore' &&
+               (wanted || (r.state=='disabled' && r.active==0)), routing:r};
+}
+
+// Linux hides ports moved into the test clients' network namespaces.
+// Read only the RTL838x MAC_LINK_STS word (mac.h) as in otto_dsa.c.
+// Fixed address, no user input. Reject an unexpected regmap output format.
+function isolatedLinks() {
+    if (val('/etc/gs316ep-build') != 'GS316-DHCP' ||
+        val('/tmp/sysinfo/board_name') != 'netgear,gs316ep') return null;
+    let bits = null;
+    for (let n=0; n<2; n++) {
+        let f = popen('/bin/busybox dd if=/sys/kernel/debug/regmap/dummy-ethernet-switch@0x1b000000/registers bs=15 skip=10338 count=1 2>/dev/null', 'r');
+        if (!f) return null;
+        let m = match(trim(f.read('all') || ''), /^a188: ([0-9a-fA-F]{8})$/);
+        if (f.close() != 0 || !m) return null;
+        bits = int(m[1], 16);
+    }
+    return bits;
+}
+function tree(data, lines) {
+    let out={fresh:data.fresh,bridges:[],revoked:null,errors:null};
+    let hw={};
+    for (let line in split(val('/sys/kernel/debug/ep1route/cist') || '', '\n')) {
+        let g=match(line,/^revoked=(\d+) errors=(\d+)$/);
+        if (g) {out.revoked=+g[1];out.errors=+g[2];}
+        let h=match(line,/^([a-zA-Z0-9_.-]+) ([0-3])$/);
+        if (h) hw[h[1]]=+h[2];
+    }
+    for (let name, mode in data.modes) {
+        let b={name,mode,proto:null,active:false,ports:[]};
+        push(out.bridges,b);
+        if (!out.fresh || mode!='2') continue;
+        for (let line in lines) {
+            let f=split(line,' ');
+            if (f[1]!=name) continue;
+            if (f[0]=='bridge' && length(f)==7 && match(f[4],/^[a-f0-9]{16}$/) &&
+                match(f[5],/^[a-f0-9]{16}$/)) {
+                b.proto=+f[2]; b.active=f[3]=='1'; b.id=f[4]; b.root=f[5]; b.changes=+f[6];
+            }
+            if (f[0]!='port' || length(f)!=10) continue;
+            let n=f[2], p=data.parents[n];
+            if (!p || p.br!=name) continue;
+            let h=hw[n], linux=p.state;
+            let a=data.applied[n];
+            let ok=linux!=null && (+linux==+f[4] || (linux=='0' && f[3]=='0' && f[4]=='4' && a && !a.up));
+            push(b.ports,{name:n,role:+f[3],state:linux,rapid:f[5]=='1',edge:f[6]=='1',
+                p2p:f[7]=='1',rx:+f[8],tx:+f[9],asic:h,aligned:!!ok,
+                participating:a ? !!a.enabled : null,
+                equal:h==null || linux==null ? null : h==(linux=='4'?1:+linux)});
+        }
+    }
+    return out;
+}
+
+function report() {
+    let data = { fresh:false, valid:false, saved:{}, applied:{}, runtime:{},
+                 ports:[], parents:{}, modes:{}, bonds:[], active:{} };
+    let dir = '/sys/class/net/';
+    let iface = /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,14}$/;
+    for (let i = 1; i <= 16; i++) {
+        let name = 'lan'+i;
+        if (val(dir+name+'/ifindex') != null) push(data.ports,name);
+    }
+    for (let path in glob(dir+'*/bonding/slaves') || []) {
+        let name = split(path,'/')[4];
+        if (!match(name,iface)) continue;
+        let members = val(path);
+        if (members != null)
+            push(data.bonds,{name,members:members == '' ? [] : split(members,/\s+/)});
+    }
+    for (let path in glob(dir+'*/bridge/stp_state') || []) {
+        let br = split(path,'/')[4];
+        if (!match(br,iface)) continue;
+        data.modes[br] = val(path);
+        for (let file in glob(dir+br+'/brif/*/state') || []) {
+            let name = split(file,'/')[6];
+            if (match(name,iface)) data.parents[name] = {br,state:val(file)};
+        }
+    }
+    let lines = split(val('/var/run/ep1-rstp') || '', '\n');
+    let now = val('/proc/uptime');
+    let stamp = match(lines[0] || '', /^uptime (\d+)$/);
+    if (!stamp || !now) { data.spanning=tree(data,[]); return data; }
+    let age = int(split(now,'.')[0]) - int(stamp[1]);
+    data.fresh = age >= 0 && age <= 5;
+    if (!data.fresh) { data.spanning=tree(data,[]); return data; }
+    data.valid = lines[1] == 'policy 1 1';
+    for (let line in lines) {
+        let f = split(line,' ');
+        let n = f[2];
+        if (f[0]=='saved' && length(f)==3 && match(f[1],iface) && match(n,/^[01]:[0-9]+:[0-9]+:[012]$/))
+            data.saved[f[1]]=n;
+        if (f[0]=='bridge' && length(f)==7 && match(f[1],iface))
+            data.active[f[1]]=f[2]=='2' && f[3]=='1';
+        if ((f[0]!='applied' && f[0]!='port') || !match(f[1],iface) || !match(n,iface)) continue;
+        if (f[0]=='applied' && length(f)==11)
+            data.applied[n]={br:f[1],enabled:+f[3],cost:+f[4],priority:+f[5],edge:+f[6],
+                             effective:+f[7],filter:+f[8],internal:+f[9],up:+f[10]};
+        if (f[0]=='port' && length(f)==10)
+            data.runtime[n]={br:f[1],role:+f[3],state:+f[4],edge:+f[6],rx:+f[8],tx:+f[9]};
+    }
+    data.spanning=tree(data,lines);
+    return data;
+}
+
+function status() {
+    let isolated = null, readMac = false;
+    let ports = [], bonds = [], lags = [];
+    for (let i = 1; i <= 16; i++) {
+        let dev = 'lan' + i, d = '/sys/class/net/' + dev + '/';
+        let carrier = val(d+'carrier'), source = 'linux';
+        let up = carrier == '1' ? true : (carrier == '0' ? false : null);
+        if (up == null && (i >= 12 && i <= 14) && !access(d) &&
+            access('/tmp/ep1-l3test/client' + i)) {
+            if (!readMac) { isolated = isolatedLinks(); readMac = true; }
+            if (isolated != null) {
+                up = (isolated & (1 << (i-1))) != 0;
+                source = 'asic';
+            }
+        }
+        push(ports, { name: dev, link: up, link_source: up == null ? 'unknown' : source,
+            speed: up ? val(d+'speed') : null,
+            duplex: up ? val(d+'duplex') : null, bridge_state: val(d+'brport/state'),
+            rx_errors: val(d+'statistics/rx_errors'), tx_errors: val(d+'statistics/tx_errors') });
+    }
+    for (let path in glob('/proc/net/bonding/*') || []) {
+        let name = split(path, '/')[4];
+        if (match(name, /^[a-zA-Z0-9_.-]+$/))
+            push(bonds, { name, mode: val('/sys/class/net/'+name+'/bonding/mode'),
+                          members: val('/sys/class/net/'+name+'/bonding/slaves'), status: val(path) });
+    }
+    for (let path in glob('/sys/kernel/debug/rtl838x/lag.*') || []) {
+        let bits = val(path);
+        if (bits && bits != '0x00000000') push(lags, { group: split(path, '/')[5], bits });
+    }
+    return { build: val('/etc/gs316ep-build'), ports, bonds, lags,
+             forwarding4: val('/proc/sys/net/ipv4/ip_forward') == '1',
+             forwarding6: val('/proc/sys/net/ipv6/conf/all/forwarding') == '1',
+             vlans: val('/proc/net/vlan/config'), poe: readPse(), routing: routing(), spanning: report().spanning };
+}
+// Changing PoE requires the write ACL. Never relay text from a request to a shell.
+function control(request) {
+    let p = request.args.port, wanted = request.args.enable;
+    if (type(p) != 'int' || p < 1 || p > 15 || type(wanted) != 'bool')
+        return { ok: false };
+    if (!validManagement())
+        return { ok: false };
+    let op = wanted ? 'enable' : 'disable';
+    let cmd = '/bin/busybox timeout 5 /usr/sbin/gs316ep-pse admin ' + sprintf('%d', p) + ' ' + op;
+    let pipe = popen(cmd, 'r');
+    if (!pipe) return { ok: false };
+    let answer = trim(pipe.read('all') || '');
+    let rc = pipe.close();
+    return { ok: rc == 0 && (answer == 'verified' || answer == 'unchanged') };
+}
+return {
+    'gs316ep.routing': { set: { args: { enable:false }, call:setRouting } },
+    'gs316ep.status': { get: { call: status } },
+    'gs316ep.poe': { set: { args: { port: 0, enable: false }, call: control } }
+};

@@ -1,0 +1,48 @@
+#!/bin/sh
+# GS316EP/EPP, RTL8382M rev C only. No GPIO, PoE or persistent writes.
+set -eu
+test "$(cat /sys/firmware/devicetree/base/model)" = 'NETGEAR GS316EP'
+test "$(cat /tmp/sysinfo/board_name)" = netgear,gs316ep
+cd /sys/kernel/debug/rtl838x/led
+get() { cat "$1"; }
+put() {
+    echo "$2" > "$1" && [ "$(get "$1")" = "$2" ]
+}
+show() {
+    for f in led_glb_ctrl led_mode_sel led_mode_ctrl led_p_en_ctrl; do
+        printf '%s %s\n' "$f" "$(get "$f")"
+    done
+}
+oldglb=$(get led_glb_ctrl)
+oldsel=$(get led_mode_sel)
+oldmode=$(get led_mode_ctrl)
+oldmask=$(get led_p_en_ctrl)
+for reg in led_sw_ctrl led0_sw_p_en_ctrl led1_sw_p_en_ctrl led2_sw_p_en_ctrl; do
+    [ "$(get "$reg")" = 0x00000000 ] || exit 1
+done
+case "$oldglb/$oldsel/$oldmode/$oldmask" in
+  0x2f39ea3f/0x00000000/0x00838107/0x05ffffff|0x2f39ea1b/0x00000000/0x01f57dea/0x04007fff) ;;
+  *) show; echo "Unknown LED state. No register changed." >&2; exit 1 ;;
+esac
+case "${1:-show}" in
+  show) show; exit 0;;
+  apply)
+    # Two serial channels per port. Copper modes 10/15 (1G and 10/100 ACT).
+    # Keep all shared non-port fields and the existing serial pin selection.
+    glb=0x2f39ea1b; mode=0x01f57dea; mask=0x04007fff;;
+  restore) glb=0x2f39ea3f; mode=0x00838107; mask=0x05ffffff;;
+  *) exit 2;;
+esac
+rollback() {
+    put led_p_en_ctrl "$oldmask" || :
+    put led_mode_ctrl "$oldmode" || :
+    put led_glb_ctrl "$oldglb" || :
+}
+trap rollback EXIT
+trap 'exit 1' HUP INT TERM
+put led_p_en_ctrl "$mask"
+put led_mode_ctrl "$mode"
+put led_glb_ctrl "$glb"
+trap - EXIT HUP INT TERM
+show
+logger -t gs316ep-led "action=$1 glb=$glb mode=$mode mask=$mask"

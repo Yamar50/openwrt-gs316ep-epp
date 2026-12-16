@@ -1,0 +1,11 @@
+{
+  "luci-app-gs316ep-maintain": {
+    "description": "GS316EP/EPP firmware update and stock recovery",
+    "read": {"ubus": {"gs316ep.maintenance": ["version"]}},
+    "write": {
+      "cgi-io": ["upload"],
+      "file": {"/tmp/gs316-upload.bin": ["write"]},
+      "ubus": {"gs316ep.maintenance": ["inspect", "cancel", "commit"]}
+    }
+  }
+}

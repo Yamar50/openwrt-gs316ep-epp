@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: MIT
+'use strict';
+import { readfile, glob, popen, access } from 'fs';
+function validManagement() {
+    let f = popen('/bin/busybox timeout 5 /usr/libexec/gs316ep-mgmt check', 'r');
+    if (!f) return false;
+    let dev = trim(f.read('all') || '');
+    return f.close() == 0 && length(dev) > 0 && trim(readfile('/sys/class/net/' + dev + '/carrier') || '') == '1';
+}
+function val(p) {
+    let s = readfile(p);
+    return s == null ? null : trim(s);
+}
+// Bounded PSE read on authenticated demand only. No RPC arguments reach the shell.
+function readPse() {
+    let driver = '/sys/bus/platform/drivers/of_serial/18002100.uart';
+    if (!access('/usr/sbin/gs316ep-pse') || !access(driver))
+        return null;
+    let stream = popen('/bin/busybox timeout 4 /usr/sbin/gs316ep-pse all 2>/dev/null', 'r');
+    if (!stream) return null;
+    let text = stream.read('all');
+    if (stream.close() != 0 || !text) return null;
+    let result = { ports: [], budget: null, total: 0 };
+    for (let line in split(text, '\n')) {
+        let b = match(line, /^budget index=0 limit_mW=(\d+) used_raw=\d+$/);
+        if (b) result.budget = +b[1];
+        let m = match(line, /^index=(\d+) config=(\d+) state=(\d+) detail=(\d+) class_raw=(\d+) mA=(\d+) mW=(\d+)$/);
+        if (!m) continue;
+        if (+m[1] != length(result.ports) || +m[2] > 1 || +m[3] > 6) return null;
+        push(result.ports, { channel: +m[1], enabled: +m[2] == 1, state: +m[3],
+            current: +m[6], power: +m[7] });
+        result.total += +m[7];
+    }
+    if (length(result.ports) != 15 || result.budget == null) return null;
+    return result;
+}
+
+function bootBudget() {
+    let report=val('/tmp/ep1-budget/status');
+    if (!report) return null;
+    let lines=split(report,'\n');
+    let m=match(lines[0],/^model=(GS316EPP?) target_mW=([0-9]+) prior_mW=([0-9]+)$/);
+    if (!m || (m[1]=='GS316EP' ? +m[2]!=180000 : (+m[2]<220000 || +m[2]>231000 || +m[2]%100!=0))) return null;
+    if (length(lines)==2 && lines[1]=='result=unchanged' && +m[2]==+m[3])
+        return {model:m[1],target:+m[2],prior:+m[3],result:'unchanged'};
+    if (length(lines)==3 && lines[2]=='result=applied' && lines[1]==sprintf('readback_mW=%d ack=1',+m[2]))
+        return {model:m[1],target:+m[2],prior:+m[3],result:'applied'};
+    return null;
+}
+function powerInfo() {
+    let data=readPse(), job=null;
+    let item=match(val('/var/run/ep1-poe') || '', /^([1-9]|1[0-5]) (reset|disable|enable) ([a-z]+) (\d+)$/);
+    if (item) {
+        let age=+split(val('/proc/uptime'),'.')[0] - +item[4];
+        job={port:+item[1],action:item[2],result:item[3],age:age,
+            busy:index(['queued','stopping','off','restoring'],item[3])>=0};
+    }
+    if (data) for (let v in data.ports) {
+        v.port=v.channel+1;
+        v.link=val('/sys/class/net/lan'+v.port+'/carrier')=='1';
+    }
+    return {poe:data,automatic:bootBudget(),job:job,management:validManagement()};
+}
+function change(p,op,expected) {
+    if (type(p)!='int' || p<1 || p>15 || type(op)!='string' ||
+        index(['enable','disable','reset'],op)<0 ||
+        type(expected)!='int' || expected<0 || expected>6)
+        return {ok:false,result:'invalid'};
+    let cmd=sprintf('/usr/libexec/gs316ep-power %d %s %d',p,op,expected);
+    let pipe=popen(cmd,'r');
+    if (!pipe) return {ok:false,result:'unavailable'};
+    let result=trim(pipe.read('all') || '');
+    let rc=pipe.close();
+    return {ok:rc==0 && index(['started','verified','unchanged'],result)>=0,result:result};
+}
+function action(request) {
+    let a=request.args;
+    if (type(a.state)!='int' || a.state<0 || a.state>6 || a.confirm!=true || type(a.confirm)!='bool')
+        return {ok:false,result:'invalid'};
+    return change(a.port,a.action,a.state);
+}
+return {
+    'gs316ep.power': { status: { call:powerInfo },
+        apply: {args:{port:0,action:'',state:-1,confirm:false},call:action} }
+};
