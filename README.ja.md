@@ -17,7 +17,9 @@ OpenWrt `r38580-87b6393560` / Linux `6.18.64` をベースにしています。
 
 ## インストール方法
 
-対象は **GS316EP / GS316EPP** です。GS116EP / GS116EPPには使用できません。初回導入用の `.image` は純正Web管理画面専用です。OpenWrtの `sysupgrade` には使えません。すでにOpenWrtをお使いの場合は[アップグレードと純正版への復旧](docs/maintenance.ja.md)をご覧ください。
+**GS316EP / GS316EPP** に、**NETGEAR純正ファームウェア 2.0.0.5** からOpenWrt 9.0.4.0をインストールする手順です。
+
+GS116EP / GS116EPPには使用できません。初回導入用の `.image` は純正Web管理画面専用です。OpenWrtの `sysupgrade` には使えません。すでにOpenWrtをお使いの場合は[アップグレードと純正版への復旧](docs/maintenance.ja.md)をご覧ください。
 
 > 起動に失敗した場合はUARTでの診断が必要になることがあります。（UARTを使用した診断・復旧等のご質問にはお答えできません）
 
