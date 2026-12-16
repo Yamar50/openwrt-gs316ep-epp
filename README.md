@@ -42,6 +42,8 @@ This image supports **GS316EP and GS316EPP**. Do not install it on a GS116EP or 
 
 Use **システム → ファームウェア更新・純正復旧** in LuCI with your own copy of NETGEAR 2.0.0.5. If the original configuration area is intact, the switch starts with the NETGEAR settings it had immediately before you installed OpenWrt. This erases OpenWrt settings and login credentials. See the [recovery guide](docs/maintenance.md).
 
+## No warranty
+
 This firmware is provided as is, without warranty of any kind.
 
 ## Credits and licenses
