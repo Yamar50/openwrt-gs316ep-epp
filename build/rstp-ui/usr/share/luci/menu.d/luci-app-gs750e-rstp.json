@@ -1,0 +1,16 @@
+{
+  "admin/network/gs750e-rstp": {
+    "title": "RSTP設定",
+    "order": 14,
+    "action": {
+      "type": "view",
+      "path": "network/gs750e-bridges"
+    },
+    "depends": {
+      "acl": [
+        "luci-mod-network-config",
+        "luci-app-gs750e-portstp"
+      ]
+    }
+  }
+}

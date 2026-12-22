@@ -1,0 +1,27 @@
+'use strict';
+import { popen, open } from 'fs';
+function read_port(port) {
+    let p = popen('/usr/libexec/switch-ethtool --show-pse lan' + port + ' 2>/dev/null', 'r');
+    if (!p) return null;
+    let data = p.read('all');
+    if (p.close() != 0 || !data) return null;
+    return data;
+}
+return { 'switch.pse': {
+    status: { call: function() {
+        let rows = [];
+        for (let i = 1; i <= 15; i++) push(rows, { port:i, status:read_port(i) });
+        return { ports:rows };
+    } },
+    admin: { args:{ port:0, action:'' }, call: function(req) {
+        let n = req.args.port, action = req.args.action;
+        if (type(n) != 'int' || n < 1 || n > 15 || (action != 'enable' && action != 'disable'))
+            return { ok:false };
+        let fd = open('/var/run/switch-pse.lock','a',0600);
+        if (!fd || !fd.lock('xn')) return { ok:false };
+        let rc = system('/usr/libexec/switch-ethtool --set-pse lan' + n + ' c33-pse-admin-control ' + action);
+        let s = read_port(n);
+        fd.close();
+        return { ok: rc == 0 && !!s && index(s, 'Admin State: ' + action + 'd') >= 0, status:s };
+    } }
+} };

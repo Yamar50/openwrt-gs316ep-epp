@@ -1,0 +1,8 @@
+{
+  "admin/status/gs750e-ports": {
+    "title": "ポート状態",
+    "order": 1.5,
+    "action": { "type": "view", "path": "status/gs750e-ports" },
+    "depends": { "acl": [ "luci-mod-status-index", "luci-mod-status-index-ports" ] }
+  }
+}

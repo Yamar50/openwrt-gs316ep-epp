@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: MIT
+'use strict';
+import { readfile, open, access, popen, glob } from 'fs';
+import { cursor } from 'uci';
+import { connect } from 'ubus';
+import { sha256 } from 'digest';
+import { parse_routes, validate_config } from 'gs750e.l3';
+
+const CONFIG = 'gs750e_onlink';
+const PATH = '/etc/config/gs750e_onlink';
+
+function config() {
+    let c = cursor(), s = c.get_all(CONFIG, 'main') || {};
+    return { enabled: s.enabled == '1', max_hosts: +(s.max_hosts || '128'),
+             interfaces: type(s.interface) == 'array' ? s.interface : s.interface ? [s.interface] : [],
+             revision: sha256(readfile(PATH) || '') };
+}
+
+function devices(bus) {
+    let result = {};
+    for (let line in split(readfile('/proc/net/vlan/config') || '', '\n')) {
+        let m = match(line, /^\s*([A-Za-z0-9_.:-]+)\s*\|\s*(\d+)\s*\|\s*([A-Za-z0-9_.:-]+)\s*$/);
+        if (m && m[3] == 'switch')
+            result[m[1]] = { name: m[1], vlan: +m[2], up: false, addresses: [], logical: [] };
+    }
+    let dump = bus.call('network.interface', 'dump', {}) || {};
+    for (let net in dump.interface || []) {
+        let d = result[net.l3_device || net.device];
+        if (!d) continue;
+        d.up = d.up || net.up == true;
+        push(d.logical, net.interface);
+        for (let family in ['ipv4-address', 'ipv6-address'])
+            for (let a in net[family] || []) push(d.addresses, `${a.address}/${a.mask}`);
+        for (let a in net['ipv6-prefix-assignment'] || [])
+            if (a['local-address']) push(d.addresses, `${a['local-address'].address}/${a['local-address'].mask}`);
+    }
+    return result;
+}
+
+function service(bus) {
+    let r = bus.call('service', 'list', { name: 'gs750e-onlinkd' }) || {};
+    let instances = r['gs750e-onlinkd']?.instances || {};
+    let running = false, pids = [];
+    for (let name, instance in instances) {
+        if (instance.running) { running = true; push(pids, instance.pid); }
+    }
+    return { running, pids, autostart: length(glob('/etc/rc.d/S*gs750e-onlinkd') || []) > 0 };
+}
+
+function status() {
+    let bus = connect();
+    return {
+        api_version: 1, sampled_at: time(), uptime: +(split(readfile('/proc/uptime') || '0', ' ')[0]),
+        config: config(), service: service(bus), devices: values(devices(bus)),
+        hardware: parse_routes(readfile('/sys/kernel/debug/realtek_otto_l3/routes')),
+        forwarding: {
+            ipv4: trim(readfile('/proc/sys/net/ipv4/ip_forward') || '') == '1',
+            ipv6: trim(readfile('/proc/sys/net/ipv6/conf/all/forwarding') || '') == '1'
+        }
+    };
+}
+
+function apply_config(args) {
+    let previous = config();
+    if (args.revision != previous.revision)
+        return { ok: false, error: '別の操作で設定が変更されました。再読込してから保存してください。' };
+    let bus = connect(), available = devices(bus), error = validate_config(args, available);
+    if (error) return { ok: false, error };
+    if (!access('/usr/sbin/gs750e-onlinkd', 'x') || !access('/etc/init.d/gs750e-onlinkd', 'x'))
+        return { ok: false, error: 'ASICルーティングサービスがインストールされていません。' };
+    let c = cursor();
+    c.load(CONFIG);
+    if (length(c.changes(CONFIG) || {}))
+        return { ok: false, error: '未確定のUCI変更があります。既存の変更を先に処理してください。' };
+    if (c.get(CONFIG, 'main') != 'onlink')
+        return { ok: false, error: '設定セクションが見つかりません。' };
+    // Values go through libuci, never through a shell command.
+    c.set(CONFIG, 'main', 'enabled', args.enabled ? '1' : '0');
+    c.set(CONFIG, 'main', 'max_hosts', `${args.max_hosts}`);
+    if (length(args.interfaces)) c.set(CONFIG, 'main', 'interface', args.interfaces);
+    else c.delete(CONFIG, 'main', 'interface');
+    if (!c.commit(CONFIG)) return { ok: false, error: '設定の保存に失敗しました。' };
+    // Only this service is touched; netifd, LAG and the network config are not reloaded.
+    let rc = args.enabled
+        ? system('/etc/init.d/gs750e-onlinkd enable && /etc/init.d/gs750e-onlinkd restart')
+        : system('/etc/init.d/gs750e-onlinkd enable && /etc/init.d/gs750e-onlinkd stop');
+    if (rc != 0)
+        return { ok: false, saved: true, error: '設定は保存されましたがサービス操作が失敗しました。状態表示を確認してください。', config: config() };
+    return { ok: true, config: config(), service: service(bus), requested: args.enabled ? 'start' : 'stop' };
+}
+
+return {
+    'gs750e.l3': {
+        status: { call: status },
+        configure: {
+            args: { enabled: true, max_hosts: 0, interfaces: [], revision: '' },
+            call: function(request) {
+                let lock = open('/var/run/gs750e-l3-ui.lock', 'a', 0600);
+                if (!lock || !lock.lock('xn')) {
+                    lock?.close();
+                    return { ok: false, error: '他の設定操作を処理中です。' };
+                }
+                let result;
+                try { result = apply_config(request.args); }
+                catch (e) { result = { ok: false, error: '設定処理に失敗しました。状態を再読込してください。' }; }
+                lock.close();
+                return result;
+            }
+        }
+    }
+};

@@ -1,0 +1,1 @@
+{"admin/network/switch-pse":{"title":"PoE","order":13,"action":{"type":"view","path":"network/switch-pse"},"depends":{"acl":["luci-app-switch-pse"]}}}

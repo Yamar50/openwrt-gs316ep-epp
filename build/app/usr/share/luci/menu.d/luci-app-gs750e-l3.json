@@ -1,0 +1,8 @@
+{
+  "admin/network/gs750e-l3": {
+    "title": "ASIC L3ルーティング",
+    "order": 14,
+    "action": { "type": "view", "path": "network/gs750e-l3" },
+    "depends": { "acl": ["luci-app-gs750e-l3"] }
+  }
+}

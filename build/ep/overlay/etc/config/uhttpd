@@ -1,0 +1,8 @@
+config uhttpd 'main'
+ list listen_http '0.0.0.0:80'
+ option home '/www'
+ option cgi_prefix '/cgi-bin'
+ option ubus_prefix '/ubus'
+ list ucode_prefix '/cgi-bin/luci=/usr/share/ucode/luci/uhttpd.uc'
+ option script_timeout '60'
+ option no_dirlists '1'

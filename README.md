@@ -1,57 +1,76 @@
-# Turn the GS316EP or GS316EPP into a Layer 3 switch
+# GS316EP / GS316EPP 9.1.0.0
 
-**English** · [日本語](README.ja.md)
+[日本語](README.ja.md) · [Releases](https://github.com/Yamar50/openwrt-gs316ep-epp/releases/tag/v9.1.0.0) · [SHA256SUMS](https://github.com/Yamar50/openwrt-gs316ep-epp/releases/download/v9.1.0.0/SHA256SUMS) · [Source kit](https://github.com/Yamar50/openwrt-gs316ep-epp/releases/download/v9.1.0.0/GS316-9.1.0.0-source.tar.zst) · [Build](BUILD.md) · [Licenses](LICENSES.md)
 
-Turn your NETGEAR GS316EP or GS316EPP into a **managed PoE+ Layer 3 switch** with this unofficial OpenWrt firmware. The switch’s built-in hardware (ASIC) accelerates IPv4 and IPv6 traffic between VLANs. You can configure the switch in LuCI, the web interface.
+Unofficial OpenWrt firmware with LuCI, LACP, RSTP and hardware IPv4 and IPv6 routing. Keep configuration, passwords and SSH keys specific to each device.
 
-This build is based on OpenWrt `r38580-87b6393560` and Linux `6.18.64`.
+## Choose both files for the model on the chassis label
 
-## Key features
+The OEM interface may show the same model name for both files. **Never use GS316EPP firmware on a GS316EP.** The firmware does not detect the power adapter rating.
 
-- **Layer 3 routing** supports hardware acceleration (ASIC), including IPv6 forwarding over tagged VLANs. Choose how to forward IPv4 and IPv6 traffic, select VLANs for acceleration and set the rule limit.
-- **RSTP** prevents loops between switches and redirects traffic to a backup path if a link fails. Adjust settings for the whole switch, a port or a link aggregation group (LAG). RSTP treats each LAG as a single link.
-- **PoE+** lets you monitor power consumption, turn power on or off and reset power on a port. With the cable unplugged and power delivery stopped, you can choose one of four priority levels and set a power limit from 3.0 to 30.0 W in 0.2 W steps.
-- **Settings migration** preserves your NETGEAR configuration wherever possible during installation.
+| Model | 1. Upload in the NETGEAR web interface | 2. Install from OpenWrt |
+|---|---|---|
+| GS316EP | [GS316EP-9.1.0.0-initramfs-factory.image](https://github.com/Yamar50/openwrt-gs316ep-epp/releases/download/v9.1.0.0/GS316EP-9.1.0.0-initramfs-factory.image) | [GS316EP-9.1.0.0-sysupgrade.bin](https://github.com/Yamar50/openwrt-gs316ep-epp/releases/download/v9.1.0.0/GS316EP-9.1.0.0-sysupgrade.bin) |
+| GS316EPP | [GS316EPP-9.1.0.0-initramfs-factory.image](https://github.com/Yamar50/openwrt-gs316ep-epp/releases/download/v9.1.0.0/GS316EPP-9.1.0.0-initramfs-factory.image) | [GS316EPP-9.1.0.0-sysupgrade.bin](https://github.com/Yamar50/openwrt-gs316ep-epp/releases/download/v9.1.0.0/GS316EPP-9.1.0.0-sysupgrade.bin) |
 
-The initial setup screen and switch-specific LuCI pages are in Japanese. The [first-login guide](docs/first-login.md) translates the controls and shows where to find each page. See [Inter-VLAN routing](docs/routing.md) for hardware acceleration requirements and examples.
+**Upgrading from 9.0.4.0**　The legacy custom updater cannot install these files. [Restore NETGEAR 2.0.0.5 with the previous guide](https://github.com/Yamar50/openwrt-gs316ep-epp/blob/668ad3626a18bce6636c32cc20ee369b93358a93/docs/maintenance.md) first. Plan to recreate your settings.
 
-## Installation
+## Install from NETGEAR 2.0.0.5
 
-These instructions cover installing OpenWrt 9.0.4.0 on the **GS316EP or GS316EPP** from **NETGEAR firmware 2.0.0.5**.
+1. Use an isolated wired connection between the management PC and port 1. Disconnect powered devices and all other links. Save the stock settings under **Settings → Configuration File → Backup**. Check the DHCP lease or use `192.168.0.239` for a factory-default unit without DHCP.
+2. Check both SHA-256 values on the PC against the list above. Use `shasum -a 256 GS316*-9.1.0.0-*` on macOS or `sha256sum GS316*-9.1.0.0-*` on Linux. Under **Settings → Firmware**, upload file 1, the `.image`. This writes flash and starts a temporary RAM system. Keep power connected throughout both upgrades.
+3. Set the PC to `192.168.1.2/24`. Transfer file 2 and open SSH from the PC as shown below. If a host key changes, verify the model and MAC before accepting it.
 
-Use the factory `.image` only in the NETGEAR web interface. If you already run OpenWrt, see [Upgrade OpenWrt or restore NETGEAR firmware](docs/maintenance.md). Do not pass the factory image to `sysupgrade`.
+**Run just the pair of blocks matching the model on the chassis.**
 
-> A switch that fails to boot may need UART diagnostics. We cannot answer questions about UART diagnostics or recovery.
+**GS316EP** · On the PC
 
-1. Download the factory image [`GS316-DHCP-9.0.4.0.image`](https://github.com/Yamar50/openwrt-gs316ep-epp/releases/download/v9.0.4.0/GS316-DHCP-9.0.4.0.image) to your PC. Verify its SHA-256 against the value below. If the checksums do not match, do not install the image.
+```sh
+scp -O GS316EP-9.1.0.0-sysupgrade.bin root@192.168.1.1:/tmp/fw.bin && ssh root@192.168.1.1
+```
 
-   ```text
-   c5c7dac26c6f482270f7bdb3e6551405b168e12ffbcd5df2c83a00a4d1fec0b1
-   ```
+In the switch SSH session
 
-2. As a precaution, disconnect the switch from your production network and unplug the LAG cables, backup links and PoE devices. Connect only the PC you’ll use to manage the switch, using one Ethernet cable. If you configured a fixed IP address, open that address. For a factory-default switch without DHCP, set your PC’s Ethernet address to `192.168.0.10/24`, for example, and open `http://192.168.0.239/`. If you use DHCP, open the management address assigned to the switch. Sign in to the NETGEAR web interface and check the model and firmware version.
-3. Open **SETTINGS → CONFIGURATION FILE**, select the **BACKUP** tab and click **BACKUP**. Save the configuration file to your PC. You can restore this backup in the stock firmware. OpenWrt cannot import it.
-4. Open **SETTINGS → FIRMWARE**. Click the file icon, select the `.image` file from step 1, check the filename and click **UPDATE**.
-5. The web session will disconnect. **Keep power and Ethernet connected until the update and automatic reboot are complete.** Then continue to “First connection” below.
+```sh
+[ "$(cat /tmp/sysinfo/board_name)" = "netgear,gs316ep" ] &&
+echo "570392638e4add23d66e8cd02270173d873f406b4b75a17e09f0d2e59e68ca2a  /tmp/fw.bin" | sha256sum -c - &&
+sysupgrade -T -n /tmp/fw.bin && sysupgrade -n /tmp/fw.bin
+```
 
-## First connection
+**GS316EPP** · On the PC
 
-1. On the **初回パスワード設定** (initial password setup) screen, enter the initial password `password` and choose a new password of at least 12 characters.
-2. Wait a few seconds, reload the page and sign in to LuCI as `root` with your new password. SSH stays off until you register a public key in LuCI.
-3. Use the [first-login guide](docs/first-login.md) to check LAG membership, VLANs, management access and PoE before reconnecting devices. Restore the previous network settings on your PC.
+```sh
+scp -O GS316EPP-9.1.0.0-sysupgrade.bin root@192.168.1.1:/tmp/fw.bin && ssh root@192.168.1.1
+```
 
-## Returning to NETGEAR firmware
+In the switch SSH session
 
-Use **システム → ファームウェア更新・純正復旧** in LuCI with your own copy of NETGEAR 2.0.0.5. If the original configuration area is intact, the switch starts with the NETGEAR settings it had immediately before you installed OpenWrt. This erases OpenWrt settings and login credentials. See the [recovery guide](docs/maintenance.md).
+```sh
+[ "$(cat /tmp/sysinfo/board_name)" = "netgear,gs316epp" ] &&
+echo "9476a911745f90d8a042674ee6fafe3a9907763816c4f54952673bae705e1caa  /tmp/fw.bin" | sha256sum -c - &&
+sysupgrade -T -n /tmp/fw.bin && sysupgrade -n /tmp/fw.bin
+```
 
-## No warranty
+Stop if the device, hash or boot slot 0 check fails. Never use `-F`. The `-n` option resets settings. Wait for reboot after SSH disconnects. Do not repeat the write.
 
-This firmware is provided as is, without warranty of any kind.
+Open LuCI at [http://192.168.1.1/](http://192.168.1.1/) on a trusted management LAN and set a root password immediately. Check for `9.1.0.0` in `/rom/etc/gs316-public` and `r-e0ea37ca49` in `/etc/openwrt_version`.
 
-## Credits and licenses
+## Network configuration
 
-Yamar50 developed this firmware with assistance from OpenAI Codex. See the SPDX identifiers and bundled licenses for copyright and licensing details.
+Keep port 1 available for management while setting up [IPv4 and IPv6 routing between VLANs](L3.md).
 
-The [MIT License](LICENSES/MIT.txt) applies to this guide and original work explicitly marked MIT. OpenWrt, Linux, LuCI and other third-party components retain their respective licenses and copyright notices.
+## PoE
 
-[Build instructions](BUILD.md) · [Complete corresponding source](https://github.com/Yamar50/openwrt-gs316ep-epp/releases/download/v9.0.4.0/GS316-DHCP-9.0.4.0-source.tar.zst) · [Third-party notices](https://github.com/Yamar50/openwrt-gs316ep-epp/releases/download/v9.0.4.0/THIRD-PARTY-NOTICES.txt) · [License map](LICENSES.md) · [Checksums](https://github.com/Yamar50/openwrt-gs316ep-epp/releases/download/v9.0.4.0/SHA256SUMS)
+**Network → PoE** shows status and switches power immediately. To keep a port off at boot, save `option pse '0'` in its existing `config device` section. If there is no definition for port 15, this is an example for `/etc/config/network`.
+
+```uci
+config device
+    option name 'lan15'
+    option pse '0'
+```
+
+The saved disable mask is applied before restoring the budget. The GS316EP uses 181 W and the GS316EPP 231 W. Both reserve 7 W, giving expected reported budgets of 174 W and 224 W respectively.
+
+The upgrade was tested on a GS316EP. The EPP images and board settings were checked offline. OEM transitions and EPP hardware were not tested with this build.
+
+[9.0.4.0 archive](legacy/9.0.4.0/README.md)

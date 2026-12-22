@@ -1,57 +1,76 @@
-# GS316EP/EPPをL3スイッチにする
+# GS316EP / GS316EPP 9.1.0.0
 
-[English](README.md) · **日本語**
+[English](README.md) · [Releases](https://github.com/Yamar50/openwrt-gs316ep-epp/releases/tag/v9.1.0.0) · [SHA256SUMS](https://github.com/Yamar50/openwrt-gs316ep-epp/releases/download/v9.1.0.0/SHA256SUMS) · [ソース一式](https://github.com/Yamar50/openwrt-gs316ep-epp/releases/download/v9.1.0.0/GS316-9.1.0.0-source.tar.zst) · [Build](BUILD.md) · [Licenses](LICENSES.md)
 
-NETGEAR GS316EP / GS316EPP を **PoE+ 対応のマネージドL3スイッチ** として使える、OpenWrt ベースの非公式ファームウェアです。VLAN間のIPv4・IPv6通信をスイッチ内蔵のハードウェア（ASIC）で高速転送できます。設定はWeb管理画面（LuCI）から行えます。
+OpenWrtをベースにした非公式ファームウェアです。LuCI、LACP、RSTP、IPv4・IPv6のハードウェア転送に対応します。設定、パスワード、SSH鍵は機器ごとに管理してください。
 
-OpenWrt `r38580-87b6393560` / Linux `6.18.64` をベースにしています。
+## 機種を確認して2ファイルをダウンロード
 
-## 追加した主な機能
+本体底面の型番で行を選んでください。どちらも純正画面では同じ機種名を示す場合があります。**GS316EPにGS316EPP用を入れないでください。** 電源容量に合わせて自動で切り替わる仕組みはありません。
 
-- **L3ルーティング**：タグ付きVLANでのIPv6高速転送を含むハードウェア（ASIC）による転送をできるようにしました。IPv4とIPv6で転送方式を選べ、高速転送の対象VLANと上限ルール数を設定できます。
-- **RSTP**：スイッチ間のループを防ぎ、障害時に予備経路へ切り替えます。スイッチ全体・ポート・LAGごとに調整でき、LAGは束ねたまま1本の接続として扱います。
-- **PoE+**：消費電力の確認、給電のON・OFFとポートリセットができます。優先度（4段階）と最大電力（3.0〜30.0 W、0.2 W刻み）は、ケーブルを外して給電が止まったポートで設定できます。
-- **純正構成の引き継ぎ**　構成をできる限り引き継いでインストールします。
+| 型番 | ① 純正Webから導入 | ② OpenWrtから書き込み |
+|---|---|---|
+| GS316EP | [GS316EP-9.1.0.0-initramfs-factory.image](https://github.com/Yamar50/openwrt-gs316ep-epp/releases/download/v9.1.0.0/GS316EP-9.1.0.0-initramfs-factory.image) | [GS316EP-9.1.0.0-sysupgrade.bin](https://github.com/Yamar50/openwrt-gs316ep-epp/releases/download/v9.1.0.0/GS316EP-9.1.0.0-sysupgrade.bin) |
+| GS316EPP | [GS316EPP-9.1.0.0-initramfs-factory.image](https://github.com/Yamar50/openwrt-gs316ep-epp/releases/download/v9.1.0.0/GS316EPP-9.1.0.0-initramfs-factory.image) | [GS316EPP-9.1.0.0-sysupgrade.bin](https://github.com/Yamar50/openwrt-gs316ep-epp/releases/download/v9.1.0.0/GS316EPP-9.1.0.0-sysupgrade.bin) |
 
-設定画面の開き方は[初回ログインガイド](docs/first-login.ja.md)に、ASIC高速転送の条件と構成例は[VLAN間ルーティング](docs/routing.ja.md)にまとめました。
+**旧公開版9.0.4.0をお使いの場合**　旧版独自の更新画面はこの形式を受け付けません。[9.0.4.0の復旧手順](https://github.com/Yamar50/openwrt-gs316ep-epp/blob/668ad3626a18bce6636c32cc20ee369b93358a93/docs/maintenance.ja.md)で純正2.0.0.5に戻してから進めてください。設定の引き継ぎはありません。
 
-## インストール方法
+## 純正2.0.0.5からのインストール
 
-**GS316EP / GS316EPP** に、**NETGEAR純正ファームウェア 2.0.0.5** からOpenWrt 9.0.4.0をインストールする手順です。
+1. 1番と管理PCだけを隔離した有線LANに接続します。PoE受電機器とほかのケーブルを外します。純正の **設定 → 設定ファイル → バックアップ** で設定を保存します。管理IPはDHCPリースを確認してください。工場出荷時にDHCPがなければ `192.168.0.239` です。
+2. PCで2ファイルのSHA-256を上の一覧と照合します。macOSでは `shasum -a 256 GS316*-9.1.0.0-*`、Linuxでは `sha256sum GS316*-9.1.0.0-*` を使えます。純正の **設定 → ファームウェア** で①の `.image` を選び、アップデートします。フラッシュに書き込まれ、再起動後は一時的にRAM上で動きます。更新中は電源を切らないでください。
+3. PCの有線LANに `192.168.1.2/24` を設定します。次のPC用コマンドで②を転送してSSH接続します。初回接続でホスト鍵が変わっていたら、接続先の機種とMACを確認してください。
 
-初回導入用の `.image` は純正Web管理画面専用です。OpenWrtの `sysupgrade` には使えません。すでにOpenWrtをお使いの場合は[アップグレードと純正版への復旧](docs/maintenance.ja.md)をご覧ください。
+**以下は本体の型番に合う1組だけを実行します。**
 
-> 起動に失敗した場合はUARTでの診断が必要になることがあります。（UARTを使用した診断・復旧等のご質問にはお答えできません）
+**GS316EP** · 管理PCで実行
 
-1. 初回導入用の [`GS316-DHCP-9.0.4.0.image`](https://github.com/Yamar50/openwrt-gs316ep-epp/releases/download/v9.0.4.0/GS316-DHCP-9.0.4.0.image) をPCにダウンロードします。SHA-256が次と一致することを確認してください。一致しない場合はインストールしないでください。
+```sh
+scp -O GS316EP-9.1.0.0-sysupgrade.bin root@192.168.1.1:/tmp/fw.bin && ssh root@192.168.1.1
+```
 
-   ```text
-   c5c7dac26c6f482270f7bdb3e6551405b168e12ffbcd5df2c83a00a4d1fec0b1
-   ```
+スイッチのSSHで実行
 
-2. 念のため、スイッチを運用中のネットワークから切り離し、LAG・迂回線・PoE機器を外し、管理に使うPCだけをLANケーブル1本で接続します。固定IPを設定済みの場合は、そのアドレスを開きます。工場出荷状態でDHCPサーバーがない場合は、PCの有線LANを `192.168.0.10/24` などに設定し、`http://192.168.0.239/` を開きます。DHCPを利用している場合は、スイッチに割り当てられた管理IPを開いてください。純正Web管理画面にログインしたら、機種とファームウェアの版を確認します。
-3. **設定 → 設定ファイル** を開き、**バックアップ** タブに切り替えて **バックアップ** を押し、純正の設定ファイルをPCに保存します。このバックアップは純正ファームウェアに戻すときに使うもので、OpenWrtには読み込めません。
-4. **設定 → ファームウェア** を開き、「ファイルの参照…」から手順1の `.image` ファイルを選択します。ファイル名を確認して **アップデート** を押します。
-5. 更新中は管理画面との接続が切れます。**更新と自動再起動が完了するまで、電源もLANケーブルも抜かないでください。** 再起動したら、次の「最初の接続」へ進みます。
+```sh
+[ "$(cat /tmp/sysinfo/board_name)" = "netgear,gs316ep" ] &&
+echo "570392638e4add23d66e8cd02270173d873f406b4b75a17e09f0d2e59e68ca2a  /tmp/fw.bin" | sha256sum -c - &&
+sysupgrade -T -n /tmp/fw.bin && sysupgrade -n /tmp/fw.bin
+```
 
-## 最初の接続
+**GS316EPP** · 管理PCで実行
 
-1. 「初回パスワード設定」画面で、初期パスワード `password` を入力し、新しいパスワード（12文字以上）を設定します。
-2. 数秒待って画面を再読み込みし、ユーザー名 `root` と新しいパスワードでLuCIにログインします。SSHは、LuCIで公開鍵を登録するまで起動しません。
-3. [初回ログインガイド](docs/first-login.ja.md)に沿ってLAG・VLAN・PoEと管理画面へのアクセス範囲を確認し、必要な設定を済ませてから配線とPCのネットワーク設定を戻します。
+```sh
+scp -O GS316EPP-9.1.0.0-sysupgrade.bin root@192.168.1.1:/tmp/fw.bin && ssh root@192.168.1.1
+```
 
-## 純正に戻すとき
+スイッチのSSHで実行
 
-LuCIの **システム → ファームウェア更新・純正復旧** から、別途用意した純正2.0.0.5に戻せます。純正設定領域が保持されていれば、OpenWrt導入直前の純正設定で起動します。OpenWrtで変更した設定やログイン情報は消去されます。詳しくは[復旧手順](docs/maintenance.ja.md)をご覧ください。
+```sh
+[ "$(cat /tmp/sysinfo/board_name)" = "netgear,gs316epp" ] &&
+echo "9476a911745f90d8a042674ee6fafe3a9907763816c4f54952673bae705e1caa  /tmp/fw.bin" | sha256sum -c - &&
+sysupgrade -T -n /tmp/fw.bin && sysupgrade -n /tmp/fw.bin
+```
 
-## 無保証
+機種・ハッシュ・起動スロット0の確認に失敗したら中止します。`-F` は使いません。`-n` で設定が初期化されます。SSHが切れても再実行せず再起動を待ちます。
 
-本ファームウェアは現状のまま、無保証で提供します。
+[http://192.168.1.1/](http://192.168.1.1/) でLuCIに入り、最初にrootパスワードを設定します。SSHで `cat /rom/etc/gs316-public` が `9.1.0.0`、`cat /etc/openwrt_version` が `r-e0ea37ca49` になることを確認してください。HTTPは信頼できる管理LAN内で使います。
 
-## クレジットとライセンス
+## ネットワーク設定
 
-Yamar50が、OpenAI Codexの支援を受けて開発しました。正式な著作権表示とライセンスは、各ファイルのSPDX表記と同梱ライセンスに従います。
+[IPv4・IPv6のVLAN間ルーティング](L3.ja.md) · 管理用の1番を確保してから設定してください。
 
-このガイドと、独自開発部分のうちMITと明記したものには[MITライセンス](LICENSES/MIT.txt)を適用します。OpenWrt、Linux、LuCIなど第三者のコードには、それぞれのライセンスと権利表示が適用されます。
+## PoE
 
-[ビルド手順](BUILD.md) · [対応ソース一式](https://github.com/Yamar50/openwrt-gs316ep-epp/releases/download/v9.0.4.0/GS316-DHCP-9.0.4.0-source.tar.zst) · [第三者の権利表示](https://github.com/Yamar50/openwrt-gs316ep-epp/releases/download/v9.0.4.0/THIRD-PARTY-NOTICES.txt) · [ライセンス一覧](LICENSES.md) · [チェックサム](https://github.com/Yamar50/openwrt-gs316ep-epp/releases/download/v9.0.4.0/SHA256SUMS)
+**ネットワーク → PoE** で状態を確認し、ポートごとに給電を切り替えられます。画面での操作は即時変更です。次回起動時も停止するには、対象ポートの既存の `config device` に `option pse '0'` を保存します。以下は15番の定義がまだない場合の `/etc/config/network` の例です。
+
+```uci
+config device
+    option name 'lan15'
+    option pse '0'
+```
+
+起動時は保存した停止設定を給電枠の復元前に適用します。GS316EPは181Wから7Wを確保して174W、GS316EPPは231Wから7Wを確保して224Wを報告する設計です。
+
+今回の更新試験はGS316EPで実施しました。GS316EPPはファイルと機種設定を検査しました。今回のビルドでは純正からの導入、純正復帰、EPP実機は未検証です。
+
+[9.0.4.0 の資料](legacy/9.0.4.0/README.ja.md)

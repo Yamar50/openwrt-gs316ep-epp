@@ -1,0 +1,174 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Full GUI stays in tmpfs; the existing network services are not restarted.
+set -eu
+umask 077
+ARTIFACT_SHA256=$(cat /etc/gs750e-luci.sha256)
+EXPECTED_BUILD='GS750E-L3-1.1.0'
+BASE=/tmp/gs750e-luci
+LOCK=/var/run/gs750e-luci.lock
+child=
+usr_mounted=0
+www_mounted=0
+
+log() { logger -t gs750e-luci "$*"; }
+die() { echo "$*" >&2; log "$*"; exit 1; }
+
+# Only the primary IPv4 address of the management interface. A missing
+# address must never become a wildcard listen socket on the routed VLANs.
+management_http() {
+    addr=$(ubus call network.interface.lan status |
+        jsonfilter -e '@["ipv4-address"][0].address') || return 1
+    case "$addr" in ''|*[!0-9.]*) return 1;; esac
+    printf '%s\n' "$addr" | awk -F '[.]' '
+        NF != 4 || $1 == 0 || $1 == 127 || $1 >= 224 { exit 1 }
+        { for (i=1; i<=4; i++) if ($i !~ /^(0|[1-9][0-9]?[0-9]?)$/ || $i > 255) exit 1 }
+    ' || return 1
+    printf '%s:80\n' "$addr"
+}
+
+cleanup() {
+    trap - EXIT INT TERM
+    set +e
+    if [ -n "$child" ]; then kill "$child" 2>/dev/null; wait "$child" 2>/dev/null; fi
+    if [ "$usr_mounted" = 1 ]; then
+        /etc/init.d/rpcd stop
+        # procd stop is asynchronous; rpcd still holds the plugin DSOs briefly.
+        for n in 1 2 3 4 5 6 7 8 9 10; do
+            pidof rpcd >/dev/null || break
+            sleep 1
+        done
+        [ "$www_mounted" = 0 ] || umount /www
+        if umount /usr; then
+            rm -rf "$BASE/payload"
+        else
+            log 'Overlay is busy; retained RAM payload. Stop using LuCI before retrying.'
+        fi
+        /etc/init.d/rpcd start
+    fi
+    rm -f "$BASE/ready" "$LOCK/pid"
+    rmdir "$LOCK" 2>/dev/null
+    log 'GUI stopped; switching services unchanged'
+}
+
+probe() {
+    # This subcommand never mounts anything or stops a running GUI.
+    archive=$1
+    if [ -f /tmp/gs750e-luci.tar.gz ]; then
+        cp /tmp/gs750e-luci.tar.gz "$archive" || return 1
+    elif [ -s /etc/gs750e-luci.url ]; then
+        url=$(cat /etc/gs750e-luci.url)
+        case "$url" in http://*|https://*) ;; *) return 2;; esac
+        timeout "${2:-15}" wget -q -T 5 -O "$archive" "$url" || return 1
+    else
+        log 'Provide the RAM bundle or configure its URL first'
+        return 2
+    fi
+    printf '%s  %s\n' "$ARTIFACT_SHA256" "$archive" | sha256sum -c - >/dev/null || return 2
+}
+
+fetch() {
+    deadline=$(( $(cut -d. -f1 /proc/uptime) + 45 ))
+    attempt=1
+    while :; do
+        remaining=$((deadline - $(cut -d. -f1 /proc/uptime)))
+        [ "$remaining" -gt 0 ] || return 1
+        limit=15
+        [ "$remaining" -ge "$limit" ] || limit=$remaining
+        if probe "$1" "$limit"; then return 0; else result=$?; fi
+        # LACP may still be coming up when procd starts us. Only network errors
+        # get bounded retries; an integrity failure stops immediately.
+        [ "$result" = 1 ] || return "$result"
+        remaining=$((deadline - $(cut -d. -f1 /proc/uptime)))
+        [ "$remaining" -gt 0 ] || return 1
+        pause=5
+        [ "$remaining" -ge "$pause" ] || pause=$remaining
+        log "External fetch not ready (attempt $attempt); retrying in $pause seconds"
+        sleep "$pause"
+        attempt=$((attempt+1))
+    done
+}
+
+case "${1:-run}" in
+    probe)
+        file=$(mktemp /tmp/gs750e-luci-probe.XXXXXX)
+        trap 'rm -f "$file"' EXIT
+        probe "$file"
+        exit
+        ;;
+    run) ;;
+    *) echo 'Usage: gs750e-luci-external [run|probe]' >&2; exit 2 ;;
+esac
+
+[ -f /tmp/gs750e-luci.tar.gz ] || [ -s /etc/gs750e-luci.url ] || exit 0
+if ! mkdir "$LOCK"  2>/dev/null; then
+    log 'Another instance or stale mount exists; not starting a duplicate'
+    exit 1
+fi
+echo $$ > "$LOCK/pid"
+trap cleanup EXIT
+trap 'exit 0' INT TERM
+
+[ "$(head -n 1 /etc/gs750e-lacp-build)" = "$EXPECTED_BUILD" ] || { log 'Firmware ABI mismatch; skipped'; exit 1; }
+available=$(awk '/MemAvailable:/ {print $2}' /proc/meminfo)
+[ "$available" -ge 20000 ] || { log 'Less than 20MiB available RAM; skipped'; exit 1; }
+awk -F: '$1=="root" && $2!="" && $2!~/^[!*]/ {ok=1} END {exit !ok}' /etc/shadow || { log 'Set the root password before starting LuCI'; exit 1; }
+[ ! -s /etc/gs750e-luci.listen ] || die 'Review previous listener configuration before enabling the GUI.'
+[ ! -s /etc/gs750e-luci.conf ] || die 'Migrate previous settings before enabling the GUI.'
+
+if awk '$2=="/usr" {found=1} END {exit !found}' /proc/mounts; then
+    log 'A previous /usr overlay is still mounted; skipped'
+    exit 1
+fi
+mkdir -p "$BASE"
+if ! fetch "$BASE/download.tar.gz"; then
+    rm -f "$BASE/download.tar.gz"
+    log 'External artifact unavailable or checksum mismatch; GUI skipped'
+    exit 1
+fi
+rm -rf "$BASE/payload"
+mkdir -p "$BASE/payload"
+chmod 755 "$BASE" "$BASE/payload"
+umask 022
+tar -xzf "$BASE/download.tar.gz" -C "$BASE/payload"
+rm -f "$BASE/download.tar.gz"
+umask 077
+HTTP_LISTEN=$(management_http) || die 'No management IPv4 address on lan. HTTP skipped.'
+mkdir -p /www
+for name in luci luci_plugins; do
+    if [ ! -e "/etc/config/$name" ]; then
+        cp "$BASE/payload/defaults/$name" "/etc/config/$name"
+    fi
+done
+# All bundled /usr files are additions. Refuse an unexpected existing file.
+find "$BASE/payload/usr" \( -type f -o -type l \) > "$BASE/files"
+while IFS= read -r file; do
+    original=${file#"$BASE/payload"}
+    if [ -e "$original" ] || [ -L "$original" ]; then
+        log "Unexpected existing file: $original; skipped"
+        exit 1
+    fi
+done < "$BASE/files"
+
+# Read-only additive view: host libraries and daemons remain the lower layer.
+mount -t overlay overlay -o "ro,lowerdir=$BASE/payload/usr:/usr" /usr
+usr_mounted=1
+mount -o bind "$BASE/payload/www" /www
+www_mounted=1
+rm -f /tmp/luci-indexcache.* /tmp/luci-modulecache/* 2>/dev/null || :
+/etc/init.d/rpcd restart
+
+set -- -p "$HTTP_LISTEN"
+if [ -e /etc/gs750e-luci.https ]; then
+    [ -s /etc/gs750e-luci.crt ] && [ -s /etc/gs750e-luci.key ] || die 'Missing HTTPS certificate or key'
+    set -- -s "${HTTP_LISTEN%:80}:443" -C /etc/gs750e-luci.crt -K /etc/gs750e-luci.key
+fi
+/usr/sbin/uhttpd -f "$@" -h /www -D -x /cgi-bin \
+    -o /cgi-bin/luci -O /usr/share/ucode/luci/uhttpd.uc -u /ubus \
+    -t 60 -T 30 -n 3 -N 20 -k 20 > "$BASE/uhttpd.log" 2>&1 &
+child=$!
+sleep 1
+kill -0 "$child"
+touch "$BASE/ready"
+log "GUI running from RAM; management IP=${HTTP_LISTEN%:80}"
+wait "$child"

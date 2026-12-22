@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: MIT
+'use strict';
+import { readfile, glob } from 'fs';
+function val(path) {
+    let s = readfile(path);
+    return s == null ? null : trim(s);
+}
+// Read-only. All paths come from sysfs, with no RPC arguments.
+// Construct UI state from sysfs and this one ustpd snapshot, never from a bridge allowlist.
+function tree(data, lines) {
+    let out={fresh:data.fresh,bridges:[],revoked:null,errors:null};
+    for (let name, mode in data.modes) {
+        let b={name,mode,proto:null,active:false,ports:[]};
+        push(out.bridges,b);
+        if (!out.fresh || mode!='2') continue;
+        for (let line in lines) {
+            let f=split(line,' ');
+            if (f[1]!=name) continue;
+            if (f[0]=='bridge' && length(f)==7 && match(f[4],/^[a-f0-9]{16}$/) &&
+                match(f[5],/^[a-f0-9]{16}$/)) {
+                b.proto=+f[2]; b.active=f[3]=='1'; b.id=f[4]; b.root=f[5]; b.changes=+f[6];
+            }
+            if (f[0]!='port' || length(f)!=10) continue;
+            let n=f[2], p=data.parents[n];
+            if (!p || p.br!=name) continue;
+            let linux=p.state;
+            let a=data.applied[n];
+            let ok=linux!=null && (+linux==+f[4] || (linux=='0' && f[3]=='0' && f[4]=='4' && a && !a.up));
+            push(b.ports,{name:n,role:+f[3],state:linux,rapid:f[5]=='1',edge:f[6]=='1',
+                p2p:f[7]=='1',rx:+f[8],tx:+f[9],aligned:!!ok,
+                participating:a ? !!a.enabled : null,
+                equal:null});
+        }
+    }
+    return out;
+}
+
+function report() {
+    let data = { fresh:false, valid:false, saved:{}, applied:{}, runtime:{},
+                 ports:[], parents:{}, modes:{}, bonds:[], active:{} };
+    let dir = '/sys/class/net/';
+    let iface = /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,14}$/;
+    for (let path in glob(dir+'lan*/ifindex') || []) {
+        let name=split(path,'/')[4];
+        if (match(name,/^lan[1-9][0-9]*$/) && val(path)!=null) push(data.ports,name);
+    }
+    for (let path in glob(dir+'*/bonding/slaves') || []) {
+        let name = split(path,'/')[4];
+        if (!match(name,iface)) continue;
+        let members = val(path);
+        if (members != null)
+            push(data.bonds,{name,members:members == '' ? [] : split(members,/\s+/)});
+    }
+    for (let path in glob(dir+'*/bridge/stp_state') || []) {
+        let br = split(path,'/')[4];
+        if (!match(br,iface)) continue;
+        data.modes[br] = val(path);
+        for (let file in glob(dir+br+'/brif/*/state') || []) {
+            let name = split(file,'/')[6];
+            if (match(name,iface)) data.parents[name] = {br,state:val(file)};
+        }
+    }
+    let lines = split(val('/var/run/ep1-rstp') || '', '\n');
+    let now = val('/proc/uptime');
+    let stamp = match(lines[0] || '', /^uptime (\d+)$/);
+    if (!stamp || !now) { data.spanning=tree(data,[]); return data; }
+    let age = int(split(now,'.')[0]) - int(stamp[1]);
+    data.fresh = age >= 0 && age <= 5;
+    if (!data.fresh) { data.spanning=tree(data,[]); return data; }
+    data.valid = lines[1] == 'policy 1 1';
+    for (let line in lines) {
+        let f = split(line,' ');
+        let n = f[2];
+        if (f[0]=='saved' && length(f)==3 && match(f[1],iface) && match(n,/^[01]:[0-9]+:[0-9]+:[012]$/))
+            data.saved[f[1]]=n;
+        if (f[0]=='bridge' && length(f)==7 && match(f[1],iface))
+            data.active[f[1]]=f[2]=='2' && f[3]=='1';
+        if ((f[0]!='applied' && f[0]!='port') || !match(f[1],iface) || !match(n,iface)) continue;
+        if (f[0]=='applied' && length(f)==11)
+            data.applied[n]={br:f[1],enabled:+f[3],cost:+f[4],priority:+f[5],edge:+f[6],
+                             effective:+f[7],filter:+f[8],internal:+f[9],up:+f[10]};
+        if (f[0]=='port' && length(f)==10)
+            data.runtime[n]={br:f[1],role:+f[3],state:+f[4],edge:+f[6],rx:+f[8],tx:+f[9]};
+    }
+    data.spanning=tree(data,lines);
+    return data;
+}
+return { 'gs750e.portstp': { get: { call:report } } };

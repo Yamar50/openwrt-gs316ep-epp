@@ -1,0 +1,7 @@
+{
+  "luci-app-gs750e-portstp": {
+    "description": "GS750E RSTP port and LAG settings",
+    "read": { "uci": ["ep1rstp"], "ubus": { "gs750e.portstp": ["get"] } },
+    "write": { "uci": ["ep1rstp"] }
+  }
+}

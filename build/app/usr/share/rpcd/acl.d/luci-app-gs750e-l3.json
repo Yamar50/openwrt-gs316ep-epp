@@ -1,0 +1,7 @@
+{
+  "luci-app-gs750e-l3": {
+    "description": "GS750E ASIC connected routing configuration and hardware state",
+    "read": { "ubus": { "gs750e.l3": ["status"] } },
+    "write": { "ubus": { "gs750e.l3": ["configure"] } }
+  }
+}

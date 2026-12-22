@@ -1,0 +1,8 @@
+{
+  "admin/status/gs750e-resources": {
+    "title": "メモリーとストレージ",
+    "order": 8,
+    "action": { "type": "view", "path": "status/gs750e-resources" },
+    "depends": { "acl": [ "luci-mod-status-index", "luci-mod-status-index-storage" ] }
+  }
+}

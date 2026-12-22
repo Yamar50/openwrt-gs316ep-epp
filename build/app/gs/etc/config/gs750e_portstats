@@ -1,0 +1,3 @@
+config portstats 'main'
+ option enabled '0'
+ option interval '30'

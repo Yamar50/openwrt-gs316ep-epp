@@ -1,0 +1,1 @@
+{"luci-app-switch-pse":{"description":"Per-port power","read":{"ubus":{"switch.pse":["status"]}},"write":{"ubus":{"switch.pse":["admin"]}}}}

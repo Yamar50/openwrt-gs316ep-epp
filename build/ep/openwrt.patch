@@ -1,0 +1,1461 @@
+diff --git a/target/linux/realtek/base-files/etc/board.d/02_network b/target/linux/realtek/base-files/etc/board.d/02_network
+index ceb0599..2358cc7 100644
+--- a/target/linux/realtek/base-files/etc/board.d/02_network
++++ b/target/linux/realtek/base-files/etc/board.d/02_network
+@@ -258,6 +258,8 @@ realtek_setup_macs()
+ 	netgear,gs110tup-v1|\
+ 	netgear,gs308t-v1|\
+ 	netgear,gs310tp-v1|\
++	netgear,gs316ep|\
++	netgear,gs316epp|\
+ 	tplink,festa-fs308g-v1|\
+ 	tplink,sg2008p-v1|\
+ 	tplink,sg2008p-v3|\
+diff --git a/target/linux/realtek/base-files/etc/init.d/gs316-pse b/target/linux/realtek/base-files/etc/init.d/gs316-pse
+new file mode 100755
+index 0000000..4847551
+--- /dev/null
++++ b/target/linux/realtek/base-files/etc/init.d/gs316-pse
+@@ -0,0 +1,50 @@
++#!/bin/sh /etc/rc.common
++# SPDX-License-Identifier: GPL-2.0-only
++
++# Pass the saved port policy to the core before S10boot loads the UART.
++START=09
++
++pse_device() {
++	local name pse bit
++
++	config_get name "$1" name
++	case "$name" in
++		lan[1-9]|lan1[0-5]) bit=$((1 << (${name#lan} - 1))) ;;
++		*) return 0 ;;
++	esac
++
++	config_get pse "$1" pse
++	[ -n "$pse" ] || return 0
++	case "$(get_bool "$pse" invalid)" in
++		0) mask=$((mask | bit)) ;;
++		1) ;;
++		*) invalid=1 ;;
++	esac
++}
++
++boot() {
++	local mask=0 invalid=0
++
++	case "$(board_name)" in
++		netgear,gs316ep|netgear,gs316epp) ;;
++		*) return 0 ;;
++	esac
++
++	# No network file is normal on first boot. Reject malformed files
++	# instead of treating a failed read as an empty policy.
++	if [ -e /etc/config/network ]; then
++		if uci -q export network >/dev/null && config_load network; then
++			config_foreach pse_device device
++		else
++			invalid=1
++		fi
++	fi
++
++	if [ "$invalid" = 1 ]; then
++		echo '<3>gs316-pse: cannot read saved PoE policy' >/dev/kmsg
++		return 1
++	fi
++
++	/sbin/insmod realtek-pse-mcu-core "startup_off_mask=$mask" ||
++		echo '<3>gs316-pse: cannot preload saved PoE policy' >/dev/kmsg
++}
+diff --git a/target/linux/realtek/base-files/lib/upgrade/platform.sh b/target/linux/realtek/base-files/lib/upgrade/platform.sh
+index 7f77454..3dc07eb 100644
+--- a/target/linux/realtek/base-files/lib/upgrade/platform.sh
++++ b/target/linux/realtek/base-files/lib/upgrade/platform.sh
+@@ -82,6 +82,19 @@ platform_check_image() {
+ 	draytek,g2282x)
+ 		draytek_g2282x_set_part_name || return 1
+ 		;;
++	netgear,gs316ep|\
++	netgear,gs316epp)
++		# The firmware partition covers only the first runtime slot.
++		local sysinfo slot
++
++		sysinfo=$(find_mtd_part sysinfo)
++		slot=$(strings "${sysinfo:-/dev/null}" | grep -o 'bootpartition=[^[:space:]]*')
++
++		[ "$slot" = "bootpartition=0" ] || {
++			echo "Cannot confirm GS316EP/EPP boot slot 0. Refusing to upgrade." >&2
++			return 1
++		}
++		;;
+ 	esac
+ 
+ 	return 0
+diff --git a/target/linux/realtek/dts/rtl8382_netgear_gs316ep.dts b/target/linux/realtek/dts/rtl8382_netgear_gs316ep.dts
+new file mode 100644
+index 0000000..5d03959
+--- /dev/null
++++ b/target/linux/realtek/dts/rtl8382_netgear_gs316ep.dts
+@@ -0,0 +1,12 @@
++// SPDX-License-Identifier: GPL-2.0-or-later OR MIT
++
++#include "rtl8382_netgear_gs316ep.dtsi"
++
++/ {
++	compatible = "netgear,gs316ep", "realtek,rtl838x-soc";
++	model = "NETGEAR GS316EP";
++};
++
++&poe_supply {
++	regulator-power-budget-milliwatt = <181000>;
++};
+diff --git a/target/linux/realtek/dts/rtl8382_netgear_gs316ep.dtsi b/target/linux/realtek/dts/rtl8382_netgear_gs316ep.dtsi
+new file mode 100644
+index 0000000..1f5ad2a
+--- /dev/null
++++ b/target/linux/realtek/dts/rtl8382_netgear_gs316ep.dtsi
+@@ -0,0 +1,209 @@
++// SPDX-License-Identifier: GPL-2.0-or-later OR MIT
++
++#include "rtl838x.dtsi"
++
++/ {
++	aliases {
++		label-mac-device = &ethernet0;
++	};
++
++	poe_supply: regulator-poe {
++		compatible = "regulator-fixed";
++		regulator-name = "poe-supply";
++		regulator-always-on;
++		regulator-boot-on;
++	};
++
++	led_set {
++		compatible = "realtek,rtl8380-leds";
++
++		led_set0 = <RTL838X_LED_LINK_ACT_1G RTL838X_LED_LINK_ACT_100M_10M>;
++		led_set1 = <RTL838X_LED_LINK_ACT_1G RTL838X_LED_DISABLED>;
++	};
++
++	memory@0 {
++		device_type = "memory";
++		reg = <0x0 0x08000000>;
++	};
++};
++
++&uart1 {
++	status = "okay";
++
++	ethernet-pse {
++		compatible = "netgear,gs316ep-pse", "realtek,pse-mcu-gen1";
++		current-speed = <19200>;
++		vmain-supply = <&poe_supply>;
++		realtek,restore-guard-band-milliwatt = <7000>;
++
++		pse-pis {
++			#address-cells = <1>;
++			#size-cells = <0>;
++
++			PSE_PI(0)
++			PSE_PI(1)
++			PSE_PI(2)
++			PSE_PI(3)
++			PSE_PI(4)
++			PSE_PI(5)
++			PSE_PI(6)
++			PSE_PI(7)
++			PSE_PI(8)
++			PSE_PI(9)
++			PSE_PI(10)
++			PSE_PI(11)
++			PSE_PI(12)
++			PSE_PI(13)
++			PSE_PI(14)
++		};
++	};
++};
++
++&spi0 {
++	status = "okay";
++
++	flash@0 {
++		compatible = "jedec,spi-nor";
++		reg = <0>;
++		spi-max-frequency = <25000000>;
++
++		partitions {
++			compatible = "fixed-partitions";
++			#address-cells = <1>;
++			#size-cells = <1>;
++
++			partition@0 {
++				label = "u-boot";
++				reg = <0x0000000 0x00e0000>;
++				read-only;
++			};
++
++			partition@e0000 {
++				label = "bdinfo";
++				reg = <0x00e0000 0x0010000>;
++				read-only;
++
++				nvmem-layout {
++					compatible = "u-boot,env";
++
++					macaddr_bdinfo_ethaddr: ethaddr {
++						#nvmem-cell-cells = <1>;
++					};
++				};
++			};
++
++			partition@f0000 {
++				label = "sysinfo";
++				reg = <0x00f0000 0x0010000>;
++				read-only;
++			};
++
++			partition@100000 {
++				label = "oem-config";
++				reg = <0x0100000 0x0100000>;
++				read-only;
++			};
++
++			partition@200000 {
++				label = "oem-log";
++				reg = <0x0200000 0x0100000>;
++				read-only;
++			};
++
++			partition@300000 {
++				compatible = "denx,uimage";
++				label = "firmware";
++				reg = <0x0300000 0x0e80000>;
++			};
++
++			partition@1180000 {
++				label = "runtime2";
++				reg = <0x1180000 0x0e80000>;
++				read-only;
++			};
++		};
++	};
++};
++
++&ethernet0 {
++	nvmem-cells = <&macaddr_bdinfo_ethaddr 0>;
++	nvmem-cell-names = "mac-address";
++};
++
++&mdio_bus0 {
++	PHY_C22(0, 0)
++	PHY_C22(1, 1)
++	PHY_C22(2, 2)
++	PHY_C22(3, 3)
++	PHY_C22(4, 4)
++	PHY_C22(5, 5)
++	PHY_C22(6, 6)
++	PHY_C22(7, 7)
++	PHY_C22(8, 8)
++	PHY_C22(9, 9)
++	PHY_C22(10, 10)
++	PHY_C22(11, 11)
++	PHY_C22(12, 12)
++	PHY_C22(13, 13)
++	PHY_C22(14, 14)
++};
++
++/* Copper ports lan1..lan15 map to MCU channels 0..14. */
++&phy0  { pses = <&pse_pi0>; };
++&phy1  { pses = <&pse_pi1>; };
++&phy2  { pses = <&pse_pi2>; };
++&phy3  { pses = <&pse_pi3>; };
++&phy4  { pses = <&pse_pi4>; };
++&phy5  { pses = <&pse_pi5>; };
++&phy6  { pses = <&pse_pi6>; };
++&phy7  { pses = <&pse_pi7>; };
++&phy8  { pses = <&pse_pi8>; };
++&phy9  { pses = <&pse_pi9>; };
++&phy10 { pses = <&pse_pi10>; };
++&phy11 { pses = <&pse_pi11>; };
++&phy12 { pses = <&pse_pi12>; };
++&phy13 { pses = <&pse_pi13>; };
++&phy14 { pses = <&pse_pi14>; };
++
++&switch0 {
++	ethernet-ports {
++		#address-cells = <1>;
++		#size-cells = <0>;
++
++		SWITCH_PORT_SDS(0, 1, 0, 0, qsgmii)
++		SWITCH_PORT_SDS(1, 2, 0, 1, qsgmii)
++		SWITCH_PORT_SDS(2, 3, 0, 2, qsgmii)
++		SWITCH_PORT_SDS(3, 4, 0, 3, qsgmii)
++		SWITCH_PORT_SDS(4, 5, 1, 0, qsgmii)
++		SWITCH_PORT_SDS(5, 6, 1, 1, qsgmii)
++		SWITCH_PORT_SDS(6, 7, 1, 2, qsgmii)
++		SWITCH_PORT_SDS(7, 8, 1, 3, qsgmii)
++
++		SWITCH_PORT(8, 9, internal)
++		SWITCH_PORT(9, 10, internal)
++		SWITCH_PORT(10, 11, internal)
++		SWITCH_PORT(11, 12, internal)
++		SWITCH_PORT(12, 13, internal)
++		SWITCH_PORT(13, 14, internal)
++		SWITCH_PORT(14, 15, internal)
++
++		/* Port 16: 1 Gbit/s SFP, without module management. */
++		port@26 {
++			reg = <26>;
++			label = SWITCH_PORT_LABEL(16);
++			pcs-handle = <&serdes5 0>;
++			phy-mode = "1000base-x";
++			managed = "in-band-status";
++		};
++
++		port@28 {
++			reg = <28>;
++			ethernet = <&ethernet0>;
++			phy-mode = "internal";
++			fixed-link {
++				speed = <1000>;
++				full-duplex;
++			};
++		};
++	};
++};
+diff --git a/target/linux/realtek/dts/rtl8382_netgear_gs316epp.dts b/target/linux/realtek/dts/rtl8382_netgear_gs316epp.dts
+new file mode 100644
+index 0000000..8dfebba
+--- /dev/null
++++ b/target/linux/realtek/dts/rtl8382_netgear_gs316epp.dts
+@@ -0,0 +1,12 @@
++// SPDX-License-Identifier: GPL-2.0-or-later OR MIT
++
++#include "rtl8382_netgear_gs316ep.dtsi"
++
++/ {
++	compatible = "netgear,gs316epp", "realtek,rtl838x-soc";
++	model = "NETGEAR GS316EPP";
++};
++
++&poe_supply {
++	regulator-power-budget-milliwatt = <231000>;
++};
+diff --git a/target/linux/realtek/files-6.18/drivers/net/dsa/rtl_otto/otto_fdb.c b/target/linux/realtek/files-6.18/drivers/net/dsa/rtl_otto/otto_fdb.c
+index dd7f241..4749e8d 100644
+--- a/target/linux/realtek/files-6.18/drivers/net/dsa/rtl_otto/otto_fdb.c
++++ b/target/linux/realtek/files-6.18/drivers/net/dsa/rtl_otto/otto_fdb.c
+@@ -2,6 +2,7 @@
+ 
+ #include <linux/bitops.h>
+ #include <linux/build_bug.h>
++#include <linux/capability.h>
+ #include <linux/cleanup.h>
+ #include <linux/debugfs.h>
+ #include <linux/etherdevice.h>
+@@ -1196,6 +1197,35 @@ static int otto_fdb_show(struct seq_file *m, void *v)
+ }
+ DEFINE_SHOW_ATTRIBUTE(otto_fdb);
+ 
++/* Local RSTP integration. Each operation has a user port and one VID.
++ * Never accept a wildcard. The normal DSA fast-age path also notifies L3.
++ */
++static int otto_rstp_age_set(void *data, u64 arg)
++{
++	struct otto_dsa_priv *priv = data;
++	u32 port = arg >> 12;
++	u16 vid = arg & VLAN_VID_MASK;
++	struct dsa_port *dp;
++	int err;
++
++	if (!capable(CAP_NET_ADMIN))
++		return -EPERM;
++	if (arg > U32_MAX || !vid || vid == VLAN_VID_MASK ||
++	    port >= priv->ds->num_ports)
++		return -EINVAL;
++
++	rtnl_lock();
++	dp = dsa_to_port(priv->ds, port);
++	if (!dp || !dsa_port_is_user(dp) || !dsa_port_to_bridge_port(dp))
++		err = -ENODEV;
++	else
++		err = otto_dsa_fast_age(priv, port, vid);
++	rtnl_unlock();
++	return err;
++}
++DEFINE_DEBUGFS_ATTRIBUTE(otto_rstp_age_fops, NULL, otto_rstp_age_set, "%llu\n");
++
++
+ static void otto_fdb_dbgfs_remove(void *data)
+ {
+ 	debugfs_remove_recursive(data);
+@@ -1221,4 +1251,5 @@ void otto_fdb_dbgfs_init(struct otto_dsa_priv *priv)
+ 		return;
+ 
+ 	debugfs_create_file("fdb", 0400, root, priv, &otto_fdb_fops);
++	debugfs_create_file("rstp_age", 0200, root, priv, &otto_rstp_age_fops);
+ }
+diff --git a/target/linux/realtek/files-6.18/drivers/net/dsa/rtl_otto/otto_l3.c b/target/linux/realtek/files-6.18/drivers/net/dsa/rtl_otto/otto_l3.c
+index 703832f..75ca60b 100644
+--- a/target/linux/realtek/files-6.18/drivers/net/dsa/rtl_otto/otto_l3.c
++++ b/target/linux/realtek/files-6.18/drivers/net/dsa/rtl_otto/otto_l3.c
+@@ -10,9 +10,9 @@
+  * The driver follows the kernel's routes through the FIB notifier and its
+  * neighbours through the netevent notifier, and mirrors the routes whose
+  * gateway sits behind a switch port into the switch, which then routes their
+- * packets without the CPU. For a directly connected IPv6 unicast /128 the
+- * destination itself serves as the gateway. Only the local and main tables
+- * are taken.
++ * packets without the CPU. A directly connected IPv6 unicast /128, and
++ * on RTL838x and RTL839x also an IPv4 unicast /32, can use the destination
++ * itself as the next hop. Only the local and main tables are taken.
+  *
+  * Hardware logic. The families route in one of two ways (use_l3_tables in
+  * struct otto_l3_config):
+@@ -4303,6 +4303,31 @@ static struct otto_l3_route *otto_l3_fib_trap_v4(struct otto_l3_ctrl *ctrl,
+ 	return route;
+ }
+ 
++/* A link-scope /32 has just one ARP neighbour. Keep connected prefixes,
++ * addresses of the switch and routes with their own MTU on the CPU. Only
++ * the PIE families use this path, leaving the RTL930x host table alone.
++ */
++static __be32 otto_l3_fib_v4_nexthop(const struct otto_l3_ctrl *ctrl,
++				      const struct fib_entry_notifier_info *info,
++				      const struct fib_nh *nh)
++{
++	__be32 dst = htonl(info->dst);
++
++	if (nh->fib_nh_gw_family || nh->fib_nh_gw4)
++		return nh->fib_nh_gw4;
++
++	if (ctrl->cfg->use_l3_tables || info->tb_id != RT_TABLE_MAIN ||
++	    info->type != RTN_UNICAST || info->dst_len != 32 ||
++	    info->fi->fib_scope != RT_SCOPE_LINK || info->fi->fib_mtu)
++		return 0;
++
++	if (ipv4_is_multicast(dst) || ipv4_is_lbcast(dst) ||
++	    ipv4_is_loopback(dst) || ipv4_is_linklocal_169(dst))
++		return 0;
++
++	return dst;
++}
++
+ static void otto_l3_route_trap_new(struct otto_l3_ctrl *ctrl, struct otto_l3_route *r)
+ {
+ 	r->attr.valid = true;
+@@ -4475,9 +4500,15 @@ static int otto_l3_fib_add_v4(struct otto_l3_ctrl *ctrl, struct fib_entry_notifi
+ 			goto out_free_rt;
+ 	}
+ 
+-	/* We need to resolve the mac address of the GW */
+-	if (nh->fib_nh_gw4)
+-		otto_l3_port_gw_resolve(ctrl, route, ndev, &arp_tbl, &gw);
++	/* Publish a direct neighbour only after the trap is in place.
++	 * A failed placement or write must not let an ARP notification
++	 * turn this route into a forwarding entry.
++	 */
++	if (!nh->fib_nh_gw4 && route->row >= FIRST_PREFIX_ROW && !route->row_reserved)
++		route->gw_ip.s6_addr32[3] = otto_l3_fib_v4_nexthop(ctrl, info, nh);
++
++	if (route->gw_ip.s6_addr32[3])
++		otto_l3_port_gw_resolve(ctrl, route, ndev, &arp_tbl, &route->gw_ip);
+ 
+ 	return 0;
+ 
+@@ -4531,13 +4562,23 @@ static bool otto_l3_fib_del_v4(struct otto_l3_ctrl *ctrl,
+ 		return true;
+ 	}
+ 
+-	ipv6_addr_set_v4mapped(nh->fib_nh_gw4, &gw);
++	ipv6_addr_set_v4mapped(otto_l3_fib_v4_nexthop(ctrl, info, nh), &gw);
+ 
+ 	if (!route || !ipv6_addr_equal(&route->gw_ip, &gw)) {
+ 		dev_err(ctrl->dev, "no route %pI4/%d via %pI4\n",
+-			&info->dst, info->dst_len, &nh->fib_nh_gw4);
++			&info->dst, info->dst_len, &gw.s6_addr32[3]);
+ 		return !route && (ctrl->prefix_full & FIB_GUARD_V4);
+ 	}
++
++	/* A direct /32 keeps the same next hop when it moves to another
++	 * device. Ignore a late delete for the old device.
++	 */
++	if (!nh->fib_nh_gw_family && route->gw_ifindex != nh->fib_nh_dev->ifindex) {
++		dev_dbg(ctrl->dev, "ignoring stale delete for %pI4/%d on ifindex %d\n",
++			&info->dst, info->dst_len, nh->fib_nh_dev->ifindex);
++		return false;
++	}
++
+ 	dev_dbg(ctrl->dev, "found a route with id %d, nh-id %d\n",
+ 		route->id, route->nh.id);
+ 
+diff --git a/target/linux/realtek/image/Makefile b/target/linux/realtek/image/Makefile
+index 1020f16..7d335ba 100644
+--- a/target/linux/realtek/image/Makefile
++++ b/target/linux/realtek/image/Makefile
+@@ -26,6 +26,11 @@ define Build/hasivo-web-factory
+ 	}
+ endef
+ 
++define Build/netgear-gs316-header
++	python3 $(TOPDIR)/target/linux/realtek/image/netgear-gs316-header.py $@ $@.new
++	mv $@.new $@
++endef
++
+ DEVICE_VARS += \
+ 	BELKIN_HEADER \
+ 	BELKIN_MODEL \
+diff --git a/target/linux/realtek/image/netgear-gs316-header.py b/target/linux/realtek/image/netgear-gs316-header.py
+new file mode 100644
+index 0000000..3814357
+--- /dev/null
++++ b/target/linux/realtek/image/netgear-gs316-header.py
+@@ -0,0 +1,37 @@
++#!/usr/bin/env python3
++# SPDX-License-Identifier: GPL-2.0-only
++"""Add the NETGEAR GS316EP/EPP runtime fields to a legacy uImage."""
++
++import struct
++import sys
++from pathlib import Path
++from zlib import crc32
++
++
++def wrap(image):
++    if len(image) <= 64:
++        raise ValueError("empty or truncated uImage")
++
++    magic, hcrc, _, size, _, _, dcrc = struct.unpack_from(">7I", image)
++    if magic != 0x27051956 or size + 64 != len(image):
++        raise ValueError("invalid uImage header or length")
++
++    image[4:8] = bytes(4)
++    if hcrc != crc32(image[:64]) or dcrc != crc32(image[64:]):
++        raise ValueError("invalid uImage CRC")
++
++    # Both checksums use an empty name field. The outer checksum
++    # includes the new header CRC and is stored inverted.
++    image[32:64] = bytes(32)
++    struct.pack_into(">I", image, 4, crc32(image[:64]))
++    checksum = crc32(image) ^ 0xffffffff
++
++    # Both models use the same board ID and a seven-character version.
++    struct.pack_into(">16sII8s", image, 32, b"GS316EP", checksum,
++                     len(image), b"9.9.9.9")
++    return image
++
++
++if __name__ == "__main__":
++    src, dst = sys.argv[1:]
++    Path(dst).write_bytes(wrap(bytearray(Path(src).read_bytes())))
+diff --git a/target/linux/realtek/image/rtl838x.mk b/target/linux/realtek/image/rtl838x.mk
+index 5fb413d..ffd712b 100644
+--- a/target/linux/realtek/image/rtl838x.mk
++++ b/target/linux/realtek/image/rtl838x.mk
+@@ -310,6 +310,29 @@ define Device/netgear_gs310tp-v1
+ endef
+ TARGET_DEVICES += netgear_gs310tp-v1
+ 
++define Device/netgear_gs316-common
++  $(Device/uimage-rt-loader)
++  SOC := rtl8382
++  DEVICE_VENDOR := NETGEAR
++  DEVICE_PACKAGES += kmod-pse-realtek-mcu-uart
++  IMAGE_SIZE := 14848k
++  KERNEL := $$(KERNEL/rt-loader) | uImage none | netgear-gs316-header
++  KERNEL_INITRAMFS := $$(KERNEL/rt-loader) | uImage none | netgear-gs316-header | check-size
++  KERNEL_INITRAMFS_SUFFIX := -factory.image
++endef
++
++define Device/netgear_gs316ep
++  $(Device/netgear_gs316-common)
++  DEVICE_MODEL := GS316EP
++endef
++TARGET_DEVICES += netgear_gs316ep
++
++define Device/netgear_gs316epp
++  $(Device/netgear_gs316-common)
++  DEVICE_MODEL := GS316EPP
++endef
++TARGET_DEVICES += netgear_gs316epp
++
+ define Device/panasonic_m16eg-pn28160k
+   SOC := rtl8382
+   IMAGE_SIZE := 16384k
+diff --git a/target/linux/realtek/patches-6.18/817-05-net-pse-pd-realtek-pse-mcu-add-gs316ep.patch b/target/linux/realtek/patches-6.18/817-05-net-pse-pd-realtek-pse-mcu-add-gs316ep.patch
+new file mode 100644
+index 0000000..5e82d2c
+--- /dev/null
++++ b/target/linux/realtek/patches-6.18/817-05-net-pse-pd-realtek-pse-mcu-add-gs316ep.patch
+@@ -0,0 +1,113 @@
++From b3792eca95048f7f557152b99545154a7bf5572a Mon Sep 17 00:00:00 2001
++From: Hiroya YAMAUCHI <hiroya@hotmail.co.jp>
++Date: Fri, 18 Dec 2026 10:00:06 +0900
++Subject: [PATCH] net: pse-pd: realtek-pse-mcu: identify BCM59011 behind an
++ ambiguous Gen1 MCU
++
++The two managers on the GS316EP are marked BCM59011A0KMLG. Its MCU
++reports 0xe1ff, which does not uniquely identify the silicon. Use the
++board and the verified Gen1 response to select the 30 W variant and
++exclude the unwired channel. Keep the existing 0xe011 limit at 15.4 W.
++
++---
++ drivers/net/pse-pd/realtek-pse-mcu-core.c | 54 ++++++++++++++++++++++++++------
++ 1 file changed, 47 insertions(+), 7 deletions(-)
++
++--- a/drivers/net/pse-pd/realtek-pse-mcu-core.c
+++++ b/drivers/net/pse-pd/realtek-pse-mcu-core.c
++@@ -52,6 +52,7 @@
++ #define RTPSE_MCU_DEVICE_ID_BCM59011		0xe011
++ #define RTPSE_MCU_DEVICE_ID_BCM59111		0xe111
++ #define RTPSE_MCU_DEVICE_ID_BCM59121		0xe121
+++#define RTPSE_MCU_DEVICE_ID_GEN1_UNSPEC	0xe1ff
++ 
++ #define RTPSE_MCU_PORT_STS_DISABLED		0x00
++ #define RTPSE_MCU_PORT_STS_SEARCHING		0x01
++@@ -110,6 +111,7 @@ struct rtpse_mcu_opcode {
++ /* Parsed MCU response structures (decoded from rtpse_mcu_msg replies) */
++ 
++ struct rtpse_mcu_info {
+++	const struct rtpse_mcu_board *board;
++ 	u8 max_ports;
++ 	bool system_enable;
++ 	u16 device_id;
++@@ -188,13 +190,16 @@ static const struct rtpse_mcu_chip_info
++ 	.pw_set_lsb_mW = 400,
++ };
++ 
++-static const struct rtpse_mcu_chip_info bcm59011_info = {
++-	.max_mW_per_port = 15400,
++-	.name = "BCM59011",
++-	.pw_read_lsb_mW = 200,
++-	.pw_set_cmd = RTPSE_MCU_CMD_PORT_SET_POWER_LIMIT,
++-	.pw_set_lsb_mW = 200,
++-};
+++#define BCM59011_INFO(_max_mw) {					\
+++	.max_mW_per_port = (_max_mw),					\
+++	.name = "BCM59011",						\
+++	.pw_read_lsb_mW = 200,						\
+++	.pw_set_cmd = RTPSE_MCU_CMD_PORT_SET_POWER_LIMIT,		\
+++	.pw_set_lsb_mW = 200,						\
+++}
+++
+++static const struct rtpse_mcu_chip_info bcm59011_info = BCM59011_INFO(15400);
+++static const struct rtpse_mcu_chip_info bcm59011_30w_info = BCM59011_INFO(30000);
++ 
++ static const struct rtpse_mcu_chip_info bcm59111_info = {
++ 	.max_mW_per_port = 30000,
++@@ -217,6 +222,32 @@ static const struct rtpse_mcu_chip_info
++ 	.pw_set_lsb_mW = 200,
++ };
++ 
+++/* Some Gen1 MCUs report 0xe1ff instead of identifying the manager.
+++ * Only a verified board can disambiguate this response.
+++ */
+++struct rtpse_mcu_board {
+++	const struct rtpse_mcu_chip_info *chip;
+++	u8 wired_ports;
+++};
+++
+++static const struct rtpse_mcu_board gs316ep_board = {
+++	.chip = &bcm59011_30w_info,
+++	.wired_ports = 15, /* Port 16 is SFP. */
+++};
+++
+++static const struct rtpse_mcu_board *
+++rtpse_mcu_identify_board(struct rtpse_mcu_ctrl *pse, const struct rtpse_mcu_info *info)
+++{
+++	if (pse->dialect == rtpse_mcu_gen1_data.dialect &&
+++	    info->device_id == RTPSE_MCU_DEVICE_ID_GEN1_UNSPEC &&
+++	    info->mcu_type == 0x06 && info->max_ports == 16 &&
+++	    device_property_match_string(pse->dev, "compatible",
+++					 "netgear,gs316ep-pse") >= 0)
+++		return &gs316ep_board;
+++
+++	return NULL;
+++}
+++
++ /* Helpers and basic functions */
++ 
++ static struct rtpse_mcu_ctrl *to_rtpse_mcu_ctrl(struct pse_controller_dev *pcdev)
++@@ -895,6 +926,7 @@ static int rtpse_mcu_discover(struct rtp
++ 	if (ret)
++ 		return dev_err_probe(pse->dev, ret, "failed to read MCU info\n");
++ 
+++	info->board = rtpse_mcu_identify_board(pse, info);
++ 	switch (info->device_id) {
++ 	case RTPSE_MCU_DEVICE_ID_RTL8238B:
++ 	case RTPSE_MCU_DEVICE_ID_RTL8238C:
++@@ -915,6 +947,14 @@ static int rtpse_mcu_discover(struct rtp
++ 	case RTPSE_MCU_DEVICE_ID_BCM59121:
++ 		pse->chip = &bcm59121_info;
++ 		break;
+++	case RTPSE_MCU_DEVICE_ID_GEN1_UNSPEC:
+++		if (!info->board)
+++			return dev_err_probe(pse->dev, -ENODEV,
+++					     "unidentified PSE manager for 0xe1ff\n");
+++
+++		pse->chip = info->board->chip;
+++		info->max_ports = info->board->wired_ports;
+++		break;
++ 	default:
++ 		return dev_err_probe(pse->dev, -EINVAL, "unknown PSE id 0x%x\n",
++ 				     info->device_id);
+diff --git a/target/linux/realtek/patches-6.18/899-net-pse-pd-realtek-pse-mcu-add-per-por-legacy-detec.patch b/target/linux/realtek/patches-6.18/899-net-pse-pd-realtek-pse-mcu-add-per-por-legacy-detec.patch
+index bc3a7fe..e5f19ea 100644
+--- a/target/linux/realtek/patches-6.18/899-net-pse-pd-realtek-pse-mcu-add-per-por-legacy-detec.patch
++++ b/target/linux/realtek/patches-6.18/899-net-pse-pd-realtek-pse-mcu-add-per-por-legacy-detec.patch
+@@ -49,7 +49,7 @@ Signed-off-by: Jonas Jelonek <jelonek.jonas@gmail.com>
+  #include <linux/unaligned.h>
+  
+  #include "realtek-pse-mcu.h"
+-@@ -91,6 +93,7 @@ enum rtpse_mcu_cmd {
++@@ -92,6 +94,7 @@ enum rtpse_mcu_cmd {
+  	RTPSE_MCU_CMD_PORT_SET_POWER_LIMIT,
+  	RTPSE_MCU_CMD_PORT_SET_POWER_LIMIT_EXT,
+  	RTPSE_MCU_CMD_PORT_SET_PRIORITY,
+@@ -57,7 +57,7 @@ Signed-off-by: Jonas Jelonek <jelonek.jonas@gmail.com>
+  	RTPSE_MCU_CMD_PORT_GET_STATUS,
+  	RTPSE_MCU_CMD_PORT_GET_POWER_STATS,
+  	RTPSE_MCU_CMD_PORT_GET_CONFIG,
+-@@ -135,6 +138,7 @@ struct rtpse_mcu_port_measurement {
++@@ -137,6 +140,7 @@ struct rtpse_mcu_port_measurement {
+  
+  struct rtpse_mcu_port_config {
+  	bool enable;
+@@ -65,7 +65,7 @@ Signed-off-by: Jonas Jelonek <jelonek.jonas@gmail.com>
+  };
+  
+  struct rtpse_mcu_port_ext_config {
+-@@ -154,6 +158,15 @@ struct rtpse_mcu_dialect {
++@@ -156,6 +160,15 @@ struct rtpse_mcu_dialect {
+  	void (*parse_system_info)(const u8 *payload, struct rtpse_mcu_info *info);
+  	int (*parse_port_class)(const struct rtpse_mcu_port_status *status);
+  	const char *(*mcu_type_str)(unsigned int mcu_type);
+@@ -81,7 +81,7 @@ Signed-off-by: Jonas Jelonek <jelonek.jonas@gmail.com>
+  };
+  
+  struct rtpse_mcu_chip_info {
+-@@ -585,6 +598,7 @@ static int rtpse_mcu_port_get_config(str
++@@ -616,6 +629,7 @@ static int rtpse_mcu_port_get_config(str
+  		return ret;
+  
+  	config->enable = (resp.payload[1] == 1);
+@@ -89,7 +89,7 @@ Signed-off-by: Jonas Jelonek <jelonek.jonas@gmail.com>
+  
+  	return 0;
+  }
+-@@ -871,6 +885,138 @@ static const struct pse_controller_ops r
++@@ -902,6 +916,138 @@ static const struct pse_controller_ops r
+  	.pi_set_prio = rtpse_mcu_port_set_prio,
+  };
+  
+@@ -228,7 +228,7 @@ Signed-off-by: Jonas Jelonek <jelonek.jonas@gmail.com>
+  static int rtpse_mcu_discover(struct rtpse_mcu_ctrl *pse, struct rtpse_mcu_info *info)
+  {
+  	struct rtpse_mcu_ext_config ext_config;
+-@@ -1059,6 +1205,10 @@ int rtpse_mcu_register(struct rtpse_mcu_
++@@ -1099,6 +1245,10 @@ int rtpse_mcu_register(struct rtpse_mcu_
+  	if (ret)
+  		goto err_restore_budget;
+  
+@@ -239,7 +239,7 @@ Signed-off-by: Jonas Jelonek <jelonek.jonas@gmail.com>
+  	return 0;
+  
+  err_restore_budget:
+-@@ -1136,6 +1286,8 @@ static const struct rtpse_mcu_dialect rt
++@@ -1176,6 +1326,8 @@ static const struct rtpse_mcu_dialect rt
+  	.parse_system_info = rtpse_mcu_gen2_parse_system_info,
+  	.parse_port_class  = rtpse_mcu_gen2_parse_port_class,
+  	.mcu_type_str      = rtpse_mcu_gen2_mcu_type_str,
+@@ -248,7 +248,7 @@ Signed-off-by: Jonas Jelonek <jelonek.jonas@gmail.com>
+  	.opcode = {
+  		[RTPSE_MCU_CMD_SET_GLOBAL_STATE]	= RTPSE_MCU_OP(0x00),
+  		[RTPSE_MCU_CMD_GET_SYSTEM_INFO]		= RTPSE_MCU_OP(0x40),
+-@@ -1149,6 +1301,7 @@ static const struct rtpse_mcu_dialect rt
++@@ -1189,6 +1341,7 @@ static const struct rtpse_mcu_dialect rt
+  		[RTPSE_MCU_CMD_PORT_SET_POWER_LIMIT]	= RTPSE_MCU_OP(0x13),
+  		[RTPSE_MCU_CMD_PORT_SET_POWER_LIMIT_EXT] = RTPSE_MCU_OP(0x14),
+  		[RTPSE_MCU_CMD_PORT_SET_PRIORITY]	= RTPSE_MCU_OP(0x15),
+@@ -256,7 +256,7 @@ Signed-off-by: Jonas Jelonek <jelonek.jonas@gmail.com>
+  		[RTPSE_MCU_CMD_PORT_GET_STATUS]		= RTPSE_MCU_OP(0x42),
+  		[RTPSE_MCU_CMD_PORT_GET_POWER_STATS]	= RTPSE_MCU_OP(0x44),
+  		[RTPSE_MCU_CMD_PORT_GET_CONFIG]		= RTPSE_MCU_OP(0x48),
+-@@ -1160,6 +1313,8 @@ static const struct rtpse_mcu_dialect rt
++@@ -1200,6 +1353,8 @@ static const struct rtpse_mcu_dialect rt
+  	.parse_system_info = rtpse_mcu_gen1_parse_system_info,
+  	.parse_port_class  = rtpse_mcu_gen1_parse_port_class,
+  	.mcu_type_str      = rtpse_mcu_gen1_mcu_type_str,
+@@ -265,7 +265,7 @@ Signed-off-by: Jonas Jelonek <jelonek.jonas@gmail.com>
+  	.opcode = {
+  		[RTPSE_MCU_CMD_GET_SYSTEM_INFO]		= RTPSE_MCU_OP(0x20),
+  		[RTPSE_MCU_CMD_GET_EXT_CONFIG]		= RTPSE_MCU_OP(0x2b),
+-@@ -1171,6 +1326,7 @@ static const struct rtpse_mcu_dialect rt
++@@ -1211,6 +1366,7 @@ static const struct rtpse_mcu_dialect rt
+  		[RTPSE_MCU_CMD_PORT_SET_POWER_LIMIT_TYPE] = RTPSE_MCU_OP(0x15),
+  		[RTPSE_MCU_CMD_PORT_SET_POWER_LIMIT]	= RTPSE_MCU_OP(0x16),
+  		[RTPSE_MCU_CMD_PORT_SET_PRIORITY]	= RTPSE_MCU_OP(0x1a),
+diff --git a/target/linux/realtek/patches-6.18/899-net-pse-pd-realtek-pse-mcu-init-gs316ep-poe-leds.patch b/target/linux/realtek/patches-6.18/899-net-pse-pd-realtek-pse-mcu-init-gs316ep-poe-leds.patch
+new file mode 100644
+index 0000000..20af6a6
+--- /dev/null
++++ b/target/linux/realtek/patches-6.18/899-net-pse-pd-realtek-pse-mcu-init-gs316ep-poe-leds.patch
+@@ -0,0 +1,138 @@
++From aa7cf127eb7b8c11dce7c6917a1f5d6f7a3df5f3 Mon Sep 17 00:00:00 2001
++From: Hiroya YAMAUCHI <hiroya@hotmail.co.jp>
++Date: Fri, 18 Dec 2026 10:53:35 +0900
++Subject: [PATCH] net: pse-pd: realtek-pse-mcu: handle PoE LEDs through
++ the MCU dialect
++
++Gen1 exposes a shared LED configuration. Gate both commands on the
++dialect and a known board profile. Only restore a matching reset state,
++verify the result and leave PoE available if the display setup fails.
++On Gen2 these opcodes refer to power and port status instead.
++
++---
++ drivers/net/pse-pd/realtek-pse-mcu-core.c | 69 ++++++++++++++++++++++++++
++ 1 file changed, 69 insertions(+)
++
++--- a/drivers/net/pse-pd/realtek-pse-mcu-core.c
+++++ b/drivers/net/pse-pd/realtek-pse-mcu-core.c
++@@ -41,6 +41,7 @@
++ #include <linux/property.h>
++ #include <linux/pse-pd/pse.h>
++ #include <linux/regulator/consumer.h>
+++#include <linux/stddef.h>
++ #include <linux/sysfs.h>
++ #include <linux/unaligned.h>
++ 
++@@ -88,6 +89,8 @@ enum rtpse_mcu_cmd {
++ 	RTPSE_MCU_CMD_SET_POWER_MANAGEMENT_MODE,
++ 	RTPSE_MCU_CMD_GET_POWER_STATUS,
++ 	RTPSE_MCU_CMD_SET_GLOBAL_BUDGET,
+++	RTPSE_MCU_CMD_GET_LEDS,
+++	RTPSE_MCU_CMD_SET_LEDS,
++ 
++ 	RTPSE_MCU_CMD_PORT_ENABLE,
++ 	RTPSE_MCU_CMD_PORT_SET_POWER_LIMIT_TYPE,
++@@ -235,16 +238,28 @@ static const struct rtpse_mcu_chip_info
++ 	.pw_set_lsb_mW = 200,
++ };
++ 
+++struct rtpse_mcu_led_profile {
+++	u8 reset[sizeof_field(struct rtpse_mcu_msg, payload)];
+++	u8 active[sizeof_field(struct rtpse_mcu_msg, payload)];
+++};
+++
+++static const struct rtpse_mcu_led_profile gs316ep_leds = {
+++	.reset = { 0, 0, 0, 2, 0, 2, 2, 1, 0 },
+++	.active = { 1, 0, 0, 2, 3, 2, 2, 1, 0 },
+++};
+++
++ /* Some Gen1 MCUs report 0xe1ff instead of identifying the manager.
++  * Only a verified board can disambiguate this response.
++  */
++ struct rtpse_mcu_board {
++ 	const struct rtpse_mcu_chip_info *chip;
+++	const struct rtpse_mcu_led_profile *leds;
++ 	u8 wired_ports;
++ };
++ 
++ static const struct rtpse_mcu_board gs316ep_board = {
++ 	.chip = &bcm59011_30w_info,
+++	.leds = &gs316ep_leds,
++ 	.wired_ports = 15, /* Port 16 is SFP. */
++ };
++ 
++@@ -375,6 +390,51 @@ static int rtpse_mcu_port_cmd(struct rtp
++ 
++ /* Global operations */
++ 
+++/* The dialect defines the commands. The board selects the display
+++ * wiring. Never replace an unrecognized or already active profile.
+++ */
+++static int rtpse_mcu_init_leds(struct rtpse_mcu_ctrl *pse,
+++			       const struct rtpse_mcu_led_profile *profile)
+++{
+++	const struct rtpse_mcu_opcode *get, *set;
+++	struct rtpse_mcu_msg req, resp;
+++	int ret;
+++
+++	get = &pse->dialect->opcode[RTPSE_MCU_CMD_GET_LEDS];
+++	set = &pse->dialect->opcode[RTPSE_MCU_CMD_SET_LEDS];
+++	if (!profile || !get->valid || !set->valid)
+++		return 0;
+++
+++	rtpse_mcu_msg_init(&req, get->op);
+++	ret = rtpse_mcu_do_xfer(pse, &req, &resp);
+++	if (ret)
+++		return ret;
+++
+++	if (!memcmp(resp.payload, profile->active, sizeof(resp.payload)))
+++		return 0;
+++	if (memcmp(resp.payload, profile->reset, sizeof(resp.payload)))
+++		return -EOPNOTSUPP;
+++
+++	/* The last byte is 0xff on writes and zero on reads. */
+++	rtpse_mcu_msg_init(&req, set->op);
+++	memcpy(req.payload, profile->active, sizeof(req.payload) - 1);
+++	ret = rtpse_mcu_do_xfer(pse, &req, &resp);
+++	if (ret)
+++		return ret;
+++	if (resp.payload[0])
+++		return -EIO;
+++
+++	rtpse_mcu_msg_init(&req, get->op);
+++	ret = rtpse_mcu_do_xfer(pse, &req, &resp);
+++	if (ret)
+++		return ret;
+++	if (memcmp(resp.payload, profile->active, sizeof(resp.payload)))
+++		return -EIO;
+++
+++	dev_info(pse->dev, "PoE LED profile applied and verified\n");
+++	return 0;
+++}
+++
++ static int rtpse_mcu_get_info(struct rtpse_mcu_ctrl *pse, struct rtpse_mcu_info *info)
++ {
++ 	struct rtpse_mcu_msg req, resp;
++@@ -1249,6 +1309,13 @@ int rtpse_mcu_register(struct rtpse_mcu_
++ 	if (ret)
++ 		goto err_restore_budget;
++ 
+++	/* Failure to configure the indicators must not interrupt power. */
+++	if (info.board) {
+++		ret = rtpse_mcu_init_leds(pse, info.board->leds);
+++		if (ret)
+++			dev_warn(pse->dev, "PoE LED profile setup failed: %d\n", ret);
+++	}
+++
++ 	return 0;
++ 
++ err_restore_budget:
++@@ -1361,6 +1428,8 @@ static const struct rtpse_mcu_dialect rt
++ 		[RTPSE_MCU_CMD_SET_POWER_MANAGEMENT_MODE] = RTPSE_MCU_OP(0x17),
++ 		[RTPSE_MCU_CMD_GET_POWER_STATUS]	= RTPSE_MCU_OP(0x23),
++ 		[RTPSE_MCU_CMD_SET_GLOBAL_BUDGET]	= RTPSE_MCU_OP(0x18),
+++		[RTPSE_MCU_CMD_GET_LEDS]		= RTPSE_MCU_OP(0x42),
+++		[RTPSE_MCU_CMD_SET_LEDS]		= RTPSE_MCU_OP(0x41),
++ 
++ 		[RTPSE_MCU_CMD_PORT_ENABLE]		= RTPSE_MCU_OP(0x00),
++ 		[RTPSE_MCU_CMD_PORT_SET_POWER_LIMIT_TYPE] = RTPSE_MCU_OP(0x15),
+diff --git a/target/linux/realtek/patches-6.18/899-net-pse-pd-realtek-pse-mcu-select-gs316ep-budget.patch b/target/linux/realtek/patches-6.18/899-net-pse-pd-realtek-pse-mcu-select-gs316ep-budget.patch
+new file mode 100644
+index 0000000..21621c9
+--- /dev/null
++++ b/target/linux/realtek/patches-6.18/899-net-pse-pd-realtek-pse-mcu-select-gs316ep-budget.patch
+@@ -0,0 +1,357 @@
++From 0d078d73f452d03093e061d996a77b3916c976f1 Mon Sep 17 00:00:00 2001
++From: Hiroya YAMAUCHI <hiroya@hotmail.co.jp>
++Date: Mon, 21 Dec 2026 10:31:54 +0900
++Subject: [PATCH] net: pse-pd: realtek-pse-mcu: recover an empty Gen1 supply
++
++Take the power budget from VMAIN. On verified controllers with a
++restore guard band, recover supply zero only after two readings of
++zero budget and zero load. Check both the net budget and the raw
++supply and guard settings. Leave other VMAIN users in normal mode.
++
++---
++ .../drivers/net/pse-pd/realtek-pse-mcu-core.c      |  200 ++++++++++++++++----
++ 1 file changed, 160 insertions(+), 40 deletions(-)
++
++--- a/drivers/net/pse-pd/realtek-pse-mcu-core.c
+++++ b/drivers/net/pse-pd/realtek-pse-mcu-core.c
++@@ -73,6 +73,8 @@
++ 
++ #define RTPSE_MCU_GLOBAL_BUDGET_LSB_MW		100
++ 
+++#define RTPSE_MCU_RESTORE_GUARD			"realtek,restore-guard-band-milliwatt"
+++
++ /* Bounded resends when the MCU replies NOT_READY (busy). */
++ #define RTPSE_MCU_NOT_READY_RETRIES		3
++ 
++@@ -89,6 +91,7 @@ enum rtpse_mcu_cmd {
++ 	RTPSE_MCU_CMD_SET_POWER_MANAGEMENT_MODE,
++ 	RTPSE_MCU_CMD_GET_POWER_STATUS,
++ 	RTPSE_MCU_CMD_SET_GLOBAL_BUDGET,
+++	RTPSE_MCU_CMD_GET_SOURCE,
++ 	RTPSE_MCU_CMD_GET_LEDS,
++ 	RTPSE_MCU_CMD_SET_LEDS,
++ 
++@@ -298,18 +301,22 @@ static u8 rtpse_mcu_checksum(const u8 *b
++ 	return sum;
++ }
++ 
++-static int rtpse_mcu_do_xfer(struct rtpse_mcu_ctrl *pse, struct rtpse_mcu_msg *req,
++-			     struct rtpse_mcu_msg *resp)
+++static int rtpse_mcu_do_xfer_raw(struct rtpse_mcu_ctrl *pse, struct rtpse_mcu_msg *req,
+++				 struct rtpse_mcu_msg *resp, const u8 *byte1)
++ {
++ 	unsigned int tries;
++ 	int ret;
++ 
++ 	for (tries = 0; ; tries++) {
++ 		scoped_guard(mutex, &pse->mutex) {
++-			/* Rolling seq_num (skip 0) so a stale/all-zero reply can't match. */
++-			if (++pse->seq == 0)
++-				pse->seq = 1;
++-			req->seq_num = pse->seq;
+++			if (byte1) {
+++				req->seq_num = *byte1;
+++			} else {
+++				/* Skip zero so a stale/all-zero reply cannot match. */
+++				if (++pse->seq == 0)
+++					pse->seq = 1;
+++				req->seq_num = pse->seq;
+++			}
++ 			req->checksum = rtpse_mcu_checksum((u8 *)req, RTPSE_MCU_MSG_SIZE - 1);
++ 
++ 			ret = pse->transport->send(pse, req);
++@@ -350,6 +357,12 @@ static int rtpse_mcu_do_xfer(struct rtps
++ 	return 0;
++ }
++ 
+++static int rtpse_mcu_do_xfer(struct rtpse_mcu_ctrl *pse, struct rtpse_mcu_msg *req,
+++			     struct rtpse_mcu_msg *resp)
+++{
+++	return rtpse_mcu_do_xfer_raw(pse, req, resp, NULL);
+++}
+++
++ static int rtpse_mcu_port_query(struct rtpse_mcu_ctrl *pse, unsigned int port, u8 opcode,
++ 				struct rtpse_mcu_msg *resp)
++ {
++@@ -515,7 +528,7 @@ static int rtpse_mcu_set_power_managemen
++ }
++ 
++ static int rtpse_mcu_get_global_budget(struct rtpse_mcu_ctrl *pse, u8 *budget_idx,
++-				       u16 *budget_raw)
+++				       u16 *budget_raw, u16 *load_raw)
++ {
++ 	struct rtpse_mcu_msg req, resp;
++ 	const struct rtpse_mcu_opcode *opc;
++@@ -535,11 +548,14 @@ static int rtpse_mcu_get_global_budget(s
++ 
++ 	*budget_idx = resp.payload[4];
++ 	*budget_raw = get_unaligned_be16(&resp.payload[2]);
+++	if (load_raw)
+++		*load_raw = get_unaligned_be16(resp.payload);
+++
++ 	return 0;
++ }
++ 
++ static int rtpse_mcu_set_global_budget(struct rtpse_mcu_ctrl *pse, u8 budget_idx,
++-				       u16 budget_raw)
+++				       u16 budget_raw, u16 guard_raw)
++ {
++ 	const struct rtpse_mcu_opcode *opc;
++ 	struct rtpse_mcu_msg req, resp;
++@@ -552,7 +568,7 @@ static int rtpse_mcu_set_global_budget(s
++ 	rtpse_mcu_msg_init(&req, opc->op);
++ 	req.payload[0] = budget_idx;
++ 	put_unaligned_be16(budget_raw, &req.payload[1]);
++-	put_unaligned_be16(0, &req.payload[3]);
+++	put_unaligned_be16(guard_raw, &req.payload[3]);
++ 
++ 	ret = rtpse_mcu_do_xfer(pse, &req, &resp);
++ 	if (ret)
++@@ -563,12 +579,87 @@ static int rtpse_mcu_set_global_budget(s
++ 	return 0;
++ }
++ 
+++/* Only recover a lost supply setting. A running MCU may already
+++ * be delivering power with an administrator-selected budget.
+++ */
+++static int rtpse_mcu_recover_budget(struct rtpse_mcu_ctrl *pse, u16 target, u32 guard_mw)
+++{
+++	const struct rtpse_mcu_opcode *opc;
+++	struct rtpse_mcu_msg req, resp;
+++	const u8 source = 0;
+++	u16 guard_raw;
+++	u16 value, load;
+++	u8 index;
+++	int ret, i;
+++
+++	opc = &pse->dialect->opcode[RTPSE_MCU_CMD_GET_SOURCE];
+++	if (!opc->valid)
+++		return -EOPNOTSUPP;
+++
+++	if (!guard_mw || guard_mw >= target * RTPSE_MCU_GLOBAL_BUDGET_LSB_MW ||
+++	    guard_mw % RTPSE_MCU_GLOBAL_BUDGET_LSB_MW)
+++		return -EINVAL;
+++
+++	guard_raw = guard_mw / RTPSE_MCU_GLOBAL_BUDGET_LSB_MW;
+++
+++	/* Require two zero budget and load readings from supply 0. */
+++	for (i = 0; i < 2; i++) {
+++		ret = rtpse_mcu_get_global_budget(pse, &index, &value, &load);
+++		if (ret)
+++			return ret;
+++		if (index)
+++			return -EINVAL;
+++
+++		if (value) {
+++			dev_info(pse->dev, "keeping %u mW PoE budget\n",
+++				 value * RTPSE_MCU_GLOBAL_BUDGET_LSB_MW);
+++			return 0;
+++		}
+++
+++		if (load) {
+++			dev_warn(pse->dev, "active load with zero PoE budget, skipping recovery\n");
+++			return 0;
+++		}
+++	}
+++
+++	ret = rtpse_mcu_set_global_budget(pse, 0, target, guard_raw);
+++	if (ret)
+++		dev_warn(pse->dev, "PoE budget acknowledgment failed: %d\n", ret);
+++
+++	/* Verify even if the acknowledgment was lost. Never repeat the
+++	 * write on a timeout or an unexpected readback.
+++	 */
+++	msleep(200);
+++	ret = rtpse_mcu_get_global_budget(pse, &index, &value, NULL);
+++	if (ret)
+++		return ret;
+++	if (index || value != target - guard_raw)
+++		return -EIO;
+++
+++	/* GET_SOURCE echoes the supply index in byte 1, not a sequence
+++	 * number. Check both fields against the requested settings in
+++	 * addition to the independently queried global budget above.
+++	 */
+++	rtpse_mcu_msg_init(&req, opc->op);
+++	ret = rtpse_mcu_do_xfer_raw(pse, &req, &resp, &source);
+++	if (ret)
+++		return ret;
+++	if (get_unaligned_be16(&resp.payload[1]) != target ||
+++	    get_unaligned_be16(&resp.payload[3]) != guard_raw)
+++		return -EIO;
+++
+++	dev_info(pse->dev, "verified %u mW supply, %u mW guard band, %u mW PoE budget\n",
+++		 target * RTPSE_MCU_GLOBAL_BUDGET_LSB_MW, guard_mw,
+++		 value * RTPSE_MCU_GLOBAL_BUDGET_LSB_MW);
+++	return 0;
+++}
+++
++ static void rtpse_mcu_restore_global_budget(struct rtpse_mcu_ctrl *pse,
++ 					    u8 budget_idx, u16 budget_raw)
++ {
++ 	int ret;
++ 
++-	ret = rtpse_mcu_set_global_budget(pse, budget_idx, budget_raw);
+++	ret = rtpse_mcu_set_global_budget(pse, budget_idx, budget_raw, 0);
++ 	if (ret)
++ 		dev_warn(pse->dev, "failed to restore global power budget: %d\n", ret);
++ }
++@@ -580,49 +671,53 @@ static void rtpse_mcu_free_global_budget
++ 	regulator_free_power_budget(pse->vmain, pse->requested_budget_mW);
++ }
++ 
++-static int rtpse_mcu_apply_global_budget(struct rtpse_mcu_ctrl *pse,
++-					 struct regulator *vmain,
++-					 u8 *budget_idx,
++-					 u16 *old_budget_raw)
+++/* Return a reserved budget in MCU units, zero to leave the controller
+++ * unchanged, or a negative error. Only a positive result may be written.
+++ */
+++static int rtpse_mcu_reserve_budget(struct rtpse_mcu_ctrl *pse, struct regulator *vmain)
++ {
++ 	int budget, ret;
++-	u16 budget_raw;
+++
+++	if (!vmain)
+++		return 0;
++ 
++ 	budget = regulator_get_unclaimed_power_budget(vmain);
++ 	if (budget == INT_MAX)
++-		return -ENODATA;
++-	if (budget > U16_MAX * RTPSE_MCU_GLOBAL_BUDGET_LSB_MW)
+++		return 0;
+++	if (budget < 0)
+++		return budget;
+++	if (budget < RTPSE_MCU_GLOBAL_BUDGET_LSB_MW ||
+++	    budget > U16_MAX * RTPSE_MCU_GLOBAL_BUDGET_LSB_MW)
++ 		return -ERANGE;
++ 
++ 	budget = rounddown(budget, RTPSE_MCU_GLOBAL_BUDGET_LSB_MW);
++-	budget_raw = budget / RTPSE_MCU_GLOBAL_BUDGET_LSB_MW;
++-
++ 	ret = regulator_request_power_budget(vmain, budget);
++ 	if (ret)
++ 		return ret;
++ 
++-	ret = rtpse_mcu_get_global_budget(pse, budget_idx, old_budget_raw);
++-	if (ret)
++-		goto err_free_budget;
++-
++ 	pse->vmain = vmain;
++ 	pse->requested_budget_mW = budget;
++ 
++-	ret = rtpse_mcu_set_global_budget(pse, *budget_idx, budget_raw);
+++	ret = devm_add_action_or_reset(pse->dev, rtpse_mcu_free_global_budget, pse);
++ 	if (ret)
++-		goto err_restore_budget;
+++		return ret;
++ 
++-	ret = devm_add_action(pse->dev, rtpse_mcu_free_global_budget, pse);
++-	if (ret)
++-		goto err_restore_budget;
+++	return budget / RTPSE_MCU_GLOBAL_BUDGET_LSB_MW;
+++}
++ 
++-	return 0;
+++static int rtpse_mcu_apply_global_budget(struct rtpse_mcu_ctrl *pse, u16 budget_raw,
+++					 u8 *budget_idx, u16 *old_budget_raw)
+++{
+++	int ret;
++ 
++-err_restore_budget:
++-	rtpse_mcu_restore_global_budget(pse, *budget_idx, *old_budget_raw);
+++	ret = rtpse_mcu_get_global_budget(pse, budget_idx, old_budget_raw, NULL);
+++	if (ret)
+++		return ret;
+++
+++	ret = rtpse_mcu_set_global_budget(pse, *budget_idx, budget_raw, 0);
+++	if (ret)
+++		rtpse_mcu_restore_global_budget(pse, *budget_idx, *old_budget_raw);
++ 
++-err_free_budget:
++-	regulator_free_power_budget(vmain, budget);
++ 	return ret;
++ }
++ 
++@@ -1193,6 +1288,9 @@ int rtpse_mcu_register(struct rtpse_mcu_
++ 	struct rtpse_mcu_info info;
++ 	struct gpio_desc *gpiod;
++ 	struct regulator *vmain;
+++	bool recover = false;
+++	u32 guard_mw = 0;
+++	int budget_raw;
++ 	u16 old_budget_raw;
++ 	u8 budget_idx;
++ 	int ret;
++@@ -1239,6 +1337,20 @@ int rtpse_mcu_register(struct rtpse_mcu_
++ 	if (ret)
++ 		return ret;
++ 
+++	/* Never force a budget write for an unrecognized controller
+++	 * or an invalid recovery property.
+++	 */
+++	if (vmain && device_property_present(pse->dev, RTPSE_MCU_RESTORE_GUARD)) {
+++		if (!info.board ||
+++		    device_property_count_u32(pse->dev, RTPSE_MCU_RESTORE_GUARD) != 1 ||
+++		    device_property_read_u32(pse->dev, RTPSE_MCU_RESTORE_GUARD, &guard_mw)) {
+++			dev_warn(pse->dev, "unsupported PoE recovery profile, keeping MCU budget\n");
+++			vmain = NULL;
+++		} else {
+++			recover = true;
+++		}
+++	}
+++
++ 	/*
++ 	 * Some boards gate all ports through a hardware line; deassert it only
++ 	 * after the MCU is confirmed, so a discover failure never ungates the
++@@ -1255,13 +1367,14 @@ int rtpse_mcu_register(struct rtpse_mcu_
++ 	if (ret)
++ 		dev_warn_probe(pse->dev, ret, "failed to set power management mode\n");
++ 
++-	if (vmain) {
++-		ret = rtpse_mcu_apply_global_budget(pse, vmain,
++-						    &budget_idx,
+++	budget_raw = rtpse_mcu_reserve_budget(pse, vmain);
+++	if (budget_raw < 0)
+++		return dev_err_probe(pse->dev, budget_raw, "failed to reserve PoE budget\n");
+++
+++	if (budget_raw > 0 && !recover) {
+++		ret = rtpse_mcu_apply_global_budget(pse, budget_raw, &budget_idx,
++ 						    &old_budget_raw);
++-		if (ret == -ENODATA)
++-			vmain = NULL;
++-		else if (ret)
+++		if (ret)
++ 			return dev_err_probe(pse->dev, ret,
++ 					     "failed to apply global power budget\n");
++ 	}
++@@ -1309,6 +1422,12 @@ int rtpse_mcu_register(struct rtpse_mcu_
++ 	if (ret)
++ 		goto err_restore_budget;
++ 
+++	if (budget_raw > 0 && recover) {
+++		ret = rtpse_mcu_recover_budget(pse, budget_raw, guard_mw);
+++		if (ret)
+++			dev_warn(pse->dev, "PoE budget recovery failed: %d\n", ret);
+++	}
+++
++ 	/* Failure to configure the indicators must not interrupt power. */
++ 	if (info.board) {
++ 		ret = rtpse_mcu_init_leds(pse, info.board->leds);
++@@ -1319,7 +1438,7 @@ int rtpse_mcu_register(struct rtpse_mcu_
++ 	return 0;
++ 
++ err_restore_budget:
++-	if (vmain)
+++	if (budget_raw > 0 && !recover)
++ 		rtpse_mcu_restore_global_budget(pse, budget_idx,
++ 						old_budget_raw);
++ 
++@@ -1428,6 +1547,7 @@ static const struct rtpse_mcu_dialect rt
++ 		[RTPSE_MCU_CMD_SET_POWER_MANAGEMENT_MODE] = RTPSE_MCU_OP(0x17),
++ 		[RTPSE_MCU_CMD_GET_POWER_STATUS]	= RTPSE_MCU_OP(0x23),
++ 		[RTPSE_MCU_CMD_SET_GLOBAL_BUDGET]	= RTPSE_MCU_OP(0x18),
+++		[RTPSE_MCU_CMD_GET_SOURCE]		= RTPSE_MCU_OP(0x27),
++ 		[RTPSE_MCU_CMD_GET_LEDS]		= RTPSE_MCU_OP(0x42),
++ 		[RTPSE_MCU_CMD_SET_LEDS]		= RTPSE_MCU_OP(0x41),
++ 
+diff --git a/target/linux/realtek/patches-6.18/899-net-pse-pd-realtek-pse-mcu-startup-policy.patch b/target/linux/realtek/patches-6.18/899-net-pse-pd-realtek-pse-mcu-startup-policy.patch
+new file mode 100644
+index 0000000..849642c
+--- /dev/null
++++ b/target/linux/realtek/patches-6.18/899-net-pse-pd-realtek-pse-mcu-startup-policy.patch
+@@ -0,0 +1,150 @@
++From 1b71740852df3565de27a41052e6c087a75784d7 Mon Sep 17 00:00:00 2001
++From: Hiroya YAMAUCHI <hiroya@hotmail.co.jp>
++Date: Tue, 22 Dec 2026 02:09:01 +0900
++Subject: [PATCH] net: pse-pd: realtek-pse-mcu: respect disabled ports before recovery
++
++After a cold start the MCU may enable every port while its supply
++budget is zero. Restoring that budget before userspace can disable
++ports would briefly power devices the administrator switched off.
++
++For boards opting into recovery, consume an explicit startup mask.
++Confirm the admin and detection states before registering the PSE
++and again before recovery. If no policy was supplied or a port did
++not stop, leave the budget alone and keep diagnostics available.
++
++---
++--- a/drivers/net/pse-pd/realtek-pse-mcu-core.c
+++++ b/drivers/net/pse-pd/realtek-pse-mcu-core.c
++@@ -783,6 +783,9 @@ static int rtpse_mcu_port_get_config(str
++ 	if (ret)
++ 		return ret;
++ 
+++	if (pse->chip == &bcm59011_30w_info && resp.payload[1] > 1)
+++		return -EIO;
+++
++ 	config->enable = (resp.payload[1] == 1);
++ 	config->detection_type = resp.payload[3];
++ 
++@@ -821,6 +824,80 @@ static int rtpse_mcu_port_set_state(stru
++ 	return rtpse_mcu_port_cmd(pse, port, opc->op, enable ? 0x1 : 0x0);
++ }
++ 
+++/* An omitted policy must not look like an explicit empty mask. Only
+++ * opted-in controllers with a recovery profile consume this parameter.
+++ */
+++static unsigned int startup_off_mask = UINT_MAX;
+++module_param(startup_off_mask, uint, 0444);
+++MODULE_PARM_DESC(startup_off_mask, "Ports to disable before recovery, bit 0 is channel 0");
+++
+++static int rtpse_mcu_port_is_off(struct rtpse_mcu_ctrl *pse, unsigned int port)
+++{
+++	struct rtpse_mcu_port_config cfg;
+++	struct rtpse_mcu_port_status status;
+++	int ret;
+++
+++	ret = rtpse_mcu_port_get_config(pse, port, &cfg);
+++	if (ret)
+++		return ret;
+++	if (cfg.enable)
+++		return -EBUSY;
+++
+++	ret = rtpse_mcu_port_get_status(pse, port, &status);
+++	if (ret)
+++		return ret;
+++
+++	return status.sts1 == RTPSE_MCU_PORT_STS_DISABLED ? 0 : -EBUSY;
+++}
+++
+++static int rtpse_mcu_stop_port(struct rtpse_mcu_ctrl *pse, unsigned int port)
+++{
+++	int ret, attempt;
+++
+++	if (!rtpse_mcu_port_is_off(pse, port))
+++		return 0;
+++
+++	ret = rtpse_mcu_port_set_state(pse, port, false);
+++	if (ret)
+++		dev_warn(pse->dev, "port %u disable ack: %d, checking state\n", port, ret);
+++
+++	/* A missed acknowledgment need not mean the command failed. */
+++	for (attempt = 0; attempt < 5; attempt++) {
+++		if (attempt)
+++			msleep(100);
+++		ret = rtpse_mcu_port_is_off(pse, port);
+++		if (!ret)
+++			break;
+++	}
+++
+++	return ret;
+++}
+++
+++static int rtpse_mcu_check_off(struct rtpse_mcu_ctrl *pse, unsigned int ports, bool apply)
+++{
+++	unsigned int port;
+++	int ret, err = 0;
+++
+++	if (!ports || ports >= 32 || startup_off_mask >= BIT(ports))
+++		return -EINVAL;
+++
+++	for (port = 0; port < ports; port++) {
+++		if (!(startup_off_mask & BIT(port)))
+++			continue;
+++
+++		if (apply)
+++			ret = rtpse_mcu_stop_port(pse, port);
+++		else
+++			ret = rtpse_mcu_port_is_off(pse, port);
+++		if (ret) {
+++			dev_err(pse->dev, "port %u disable unconfirmed: %d\n", port, ret);
+++			err = ret;
+++		}
+++	}
+++
+++	return err;
+++}
+++
++ /* PSE controller ops */
++ 
++ static int rtpse_mcu_port_get_admin_state(struct pse_controller_dev *pcdev, int id,
++@@ -1289,6 +1366,7 @@ int rtpse_mcu_register(struct rtpse_mcu_
++ 	struct gpio_desc *gpiod;
++ 	struct regulator *vmain;
++ 	bool recover = false;
+++	int off_err = 0;
++ 	u32 guard_mw = 0;
++ 	int budget_raw;
++ 	u16 old_budget_raw;
++@@ -1371,6 +1449,10 @@ int rtpse_mcu_register(struct rtpse_mcu_
++ 	if (budget_raw < 0)
++ 		return dev_err_probe(pse->dev, budget_raw, "failed to reserve PoE budget\n");
++ 
+++	/* The PSE core must sample the disabled state during registration. */
+++	if (budget_raw > 0 && recover)
+++		off_err = rtpse_mcu_check_off(pse, info.max_ports, true);
+++
++ 	if (budget_raw > 0 && !recover) {
++ 		ret = rtpse_mcu_apply_global_budget(pse, budget_raw, &budget_idx,
++ 						    &old_budget_raw);
++@@ -1423,9 +1505,19 @@ int rtpse_mcu_register(struct rtpse_mcu_
++ 		goto err_restore_budget;
++ 
++ 	if (budget_raw > 0 && recover) {
++-		ret = rtpse_mcu_recover_budget(pse, budget_raw, guard_mw);
++-		if (ret)
++-			dev_warn(pse->dev, "PoE budget recovery failed: %d\n", ret);
+++		if (!off_err)
+++			off_err = rtpse_mcu_check_off(pse, info.max_ports, false);
+++		if (off_err) {
+++			dev_err(pse->dev, "startup policy unconfirmed (%d), skipping PoE recovery\n",
+++				off_err);
+++		} else {
+++			dev_info(pse->dev, "PoE off mask %#x verified before recovery\n",
+++				 startup_off_mask);
+++			ret = rtpse_mcu_recover_budget(pse, budget_raw, guard_mw);
+++			if (ret)
+++				dev_warn(pse->dev, "PoE budget recovery failed: %d\n", ret);
+++			rtpse_mcu_check_off(pse, info.max_ports, false);
+++		}
++ 	}
++ 
++ 	/* Failure to configure the indicators must not interrupt power. */

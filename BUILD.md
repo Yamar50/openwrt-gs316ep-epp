@@ -1,82 +1,29 @@
-# Building the GS316EP/EPP 9.0.4.0 factory image
+# Build both switch families
 
-Download the [complete source archive](https://github.com/Yamar50/openwrt-gs316ep-epp/releases/download/v9.0.4.0/GS316-DHCP-9.0.4.0-source.tar.zst) from Releases. The Git tree contains the editable project files. The release archive also includes the pinned upstream archives and build cache. GitHub’s automatically generated ZIP and tarball omit these inputs.
-
-Use a fresh, disposable, case-sensitive Linux filesystem. The reference
-environment is Ubuntu 24.04 on arm64, with three CPU cores, 3 GiB of RAM
-plus 2 GiB of swap, and a 32 GiB disk. Use an unprivileged account named
-`builder` with home `/home/builder`. Start with an empty `/build` owned by
-that account. No vendor firmware, previous switch backup, private signing
-key or extra source checkout is required.
-
-Install the build prerequisites as an administrator.
+Use the [full source archive](https://github.com/Yamar50/openwrt-gs316ep-epp/releases/download/v9.1.0.0/GS316-9.1.0.0-source.tar.zst) from Releases. The GitHub-generated zip omits the source cache. Both releases use the same source kit. Unpack on a case-sensitive Linux filesystem outside any Git working tree, in a directory without spaces. Use an unprivileged account with OpenWrt build prerequisites, Bash, GNU tar, Git, Python 3.10+, zstd and binutils. Leave room for two build trees. The build system may download additional host dependencies.
 
 ```sh
-sudo apt-get update
-sudo apt-get install build-essential clang flex bison g++ gawk gettext git \
-  libncurses-dev libssl-dev python3-setuptools rsync swig unzip zlib1g-dev \
-  file wget zstd libelf-dev python3-pyelftools patch perl bzip2 xz-utils \
-  qemu-user-static squashfs-tools device-tree-compiler curl ca-certificates jq time
-sudo install -d -o builder -g builder -m 0755 /build
+tar --zstd -xf *-source.tar.zst
+cd switch-source
+bash build.sh
 ```
 
-Extract the source archive and change into its top-level directory as
-`builder`. Check the outer archive hash separately before extraction.
+Use a fresh directory for each run. The script verifies the source archives, applies each target patch, builds both targets, stages LuCI using the GS750E build and compiles the common services with the RTL838x toolchain. Both targets use mips_24kc. The last stage adds the overlays and the generated GS750E bundle checksum.
 
-```sh
-set -eu
-test "$(id -un)" = builder
-sha256sum --quiet -c SHA256SUMS
-test ! -e /build/openwrt
-test ! -e /build/input
-test ! -e /build/profile
-mkdir -p /build/logs
-cp -a input profile reference /build/
-cd /build
-bash input/compile.sh
-cmp openwrt/.config reference/openwrt.config
-(cd openwrt && sha256sum --quiet -c ../reference/downloads.sha256)
-cmp openwrt/build_dir/target-mips_24kc_musl/linux-realtek_rtl838x/linux-6.18.64/.config reference/kernel.config
-bash profile/finish.sh
-cd "$(cat /build/logs/candidate.path)"
-sha256sum -c SHA256SUMS
-sha256sum -c /build/reference/factory.sha256
-```
+| Directory | Output |
+|---|---|
+| build/ep/bin/targets/realtek/rtl838x | Separate GS316EP and GS316EPP factory and sysupgrade images |
+| build/gs/bin/targets/realtek/rtl839x | GS750E sysupgrade |
+| build/web | GS750E LuCI tarball |
 
-The last check compares against the reference release. Fresh builds may
-generate different APK signing keys. Investigate any mismatch before use.
-Keep all generated signing keys private. The last step also produces a
-local review tarball for inspection. It is not a firmware image.
+Rename the chosen outputs as shown in the release. Use the LuCI bundle from the same build as the firmware. The published images used incremental build trees. A fresh build may differ in signing keys, toolchain or timestamps. Do not expect byte-identical output.
 
 ## Sources and changes
 
-- `input/` contains the pinned OpenWrt, packages and LuCI trees, the
-  dependency cache, the device definition, DTS, kernel patches, seed and
-  compile script. OpenWrt is r38580-87b6393560, Linux is 6.18.64.
-- `profile/profile/` contains the module, RSTP changes, PoE management,
-  monitoring, first-run and LuCI source, installation templates, packer
-  and image checker. `profile/finish.sh` builds and assembles these.
-- `compliance/editable/` contains readable sources for four compact LuCI
-  files. Run `bash rebuild-views.sh` from the extracted directory to
-  verify their output. To modify the image, update the matching files in
-  `profile/profile/root/` and refresh the affected hash lists.
-- `compliance/changes/` documents the source differences. The build
-  already implements these changes. Do not apply the patches a second time.
-- `reference/` contains the effective configurations, package versions,
-  hashes of all 104 dependency archives and the reference factory hashes.
-- `LICENSES.md` explains the component terms and notices.
+OpenWrt 2ceb5eb29b5ed7ded2830e44234dabeacef86c73, Linux 6.18.68. See sources/openwrt.tar.zst. The package feed snapshot and download cache are in sources/inputs.tar.zst. LuCI edae9ed926d82eeda5f9c1d4e2ef757aa8d13b08 and dependencies are in sources/. The ep and gs directories contain each seed, full target changes, tree ID, release marker, kernel configuration, installed package list and overlay. Additional files copied by install.sh do not appear in the package list. The gs package selection also builds optional modules for shared components.
 
-## Image format and management
+The driver changes include direct IPv4 host routes from OpenWrt PR 27702 (692b4c95845949c2a823f9bf8e78cde06df691f8), RSTP FDB aging and GS316 support including the per-model PoE changes from PR 27629 (130b276bc6e7f2d5541da4de2776de3fc816dffa). The first ten characters of each patched Git tree ID form its OpenWrt revision. Service overlays and LuCI are versioned by the release tag.
 
-Only `GS316-DHCP-9.0.4.0.image` is intended for initial installation
-through the NETGEAR web interface. The intermediate `ep1.bin` is not
-installable. Neither file is a generic OpenWrt sysupgrade image. Back up
-the original settings first. For upgrades and restoration, see the [maintenance guide](docs/maintenance.md).
+See apps.sh for ustp 1be05eb1 and the port9, ports and fix transformations. app/ contains the host-route manager, optional port statistics and LuCI additions. app_payload.py, assemble.py and rstp-ui adapt the LuCI status panels, theme and network controls. The ep overlay adds the PoE view and RPC service.
 
-Use an isolated LAN with one management cable for initial setup. For an imported static management address, use that address.
-For DHCP, check the lease or use the fallback address `192.168.0.239/24` after about
-30 seconds without a lease. Open the address over HTTP. The first-run
-screen requires replacing the factory default password before LuCI can
-be used. Add an SSH public key in LuCI to enable SSH.
-
-The factory image includes a public key for checking future updates. Building a factory image does not require its matching private key. To maintain a separate distribution, substitute your own verification key and refresh the profile manifest before building. A local change will invalidate the published image digest.
+[Corresponding source](https://github.com/Yamar50/openwrt-gs316ep-epp/releases/download/v9.1.0.0/GS316-9.1.0.0-source.tar.zst) · [Checksums](SHA256SUMS) · [Editable build files](build/)
