@@ -27,3 +27,7 @@ The driver changes include direct IPv4 host routes from OpenWrt PR 27702 (692b4c
 See apps.sh for ustp 1be05eb1 and the port9, ports and fix transformations. app/ contains the host-route manager, optional port statistics and LuCI additions. app_payload.py, assemble.py and rstp-ui adapt the LuCI status panels, theme and network controls. The ep overlay adds the PoE view and RPC service.
 
 [Corresponding source](https://github.com/Yamar50/openwrt-gs316ep-epp/releases/download/v9.1.0.0/GS316-9.1.0.0-source.tar.zst) · [Checksums](SHA256SUMS) · [Editable build files](build/)
+
+## Optional ustpd AutoEdge r1
+
+The [standalone update kit](USTPD.md) includes the patched source in `src/`, the build script and the installation and rollback tool. It is separate from the base firmware build above. After building the EP packages, set `STAGING_DIR` to the absolute path of `build/ep/staging_dir`. In the extracted update kit, run `sh build.sh` to create `ustpd.rebuilt`. Use `cmp ustpd ustpd.rebuilt` to compare against the distributed binary. The EP and GS versions share this executable.

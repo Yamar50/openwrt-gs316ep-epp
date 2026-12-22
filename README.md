@@ -4,6 +4,8 @@
 
 Unofficial OpenWrt firmware with LuCI, LACP, RSTP and hardware IPv4 and IPv6 routing. Keep configuration, passwords and SSH keys specific to each device.
 
+Already running this release? [Update ustpd separately](USTPD.md) without reflashing the firmware.
+
 ## Choose both files for the model on the chassis label
 
 The OEM interface may show the same model name for both files. **Never use GS316EPP firmware on a GS316EP.** The firmware does not detect the power adapter rating.
